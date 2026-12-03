@@ -1,6 +1,7 @@
 import type {
   BgmMood,
   CharacterProposal,
+  DecisionSheet,
   DialogueLine,
   ProjectAudioMode,
   ProjectFormat,
@@ -8,6 +9,7 @@ import type {
   SceneTransition,
   StructuredStoryboard,
   ThumbnailConcept,
+  VideoResolution,
   ViralFormula,
   VisualBible,
   WordTimestamp,
@@ -57,6 +59,11 @@ export interface ScriptRequest {
   visualStyleHint?: string;
   projectFormat?: ProjectFormat;
   viralFormula?: ViralFormula;
+  nicheId?: string;
+  userTwist?: string;
+  keptMechanic?: string;
+  isPartOneCliffhanger?: boolean;
+  decisionSheet?: DecisionSheet;
   episodeNumber?: number;
   previousEpisodeContext?: string;
   targetDurationSec?: number;
@@ -64,6 +71,20 @@ export interface ScriptRequest {
   targetWordCountMax?: number;
   systemPrompt?: string;
   enableScriptDoctor?: boolean;
+}
+
+export interface DecisionSheetRequest {
+  title?: string;
+  sourceContent: string;
+  projectFormat?: ProjectFormat;
+  viralFormula?: ViralFormula;
+  nicheId?: string;
+  userTwist?: string;
+  keptMechanic?: string;
+  isPartOneCliffhanger?: boolean;
+  episodeNumber?: number;
+  previousEpisodeContext?: string;
+  systemPrompt?: string;
 }
 
 export interface GeneratedStoryboardWithReview extends StructuredStoryboard {
@@ -137,6 +158,7 @@ export interface VideoRequest {
   motionPrompt: string;
   durationSec: number;
   aspectRatio: '9:16';
+  resolution?: VideoResolution;
   sceneIndex?: number;
   visibleCharacters?: string[];
   speakerVocalProfiles?: Record<string, string>;
@@ -178,6 +200,7 @@ export interface RenderRequest {
   scenes: RenderSceneInput[];
   audioMode?: ProjectAudioMode;
   bgmMood?: BgmMood;
+  trimSilences?: boolean;
   endingCtaText?: string;
   musicPath?: string;
   musicVolumeDb: number;
@@ -228,6 +251,10 @@ export interface IResearchProvider {
 
 export interface IScriptProvider {
   readonly name: string;
+  generateDecisionSheet?(
+    req: DecisionSheetRequest,
+    ctx: ProviderExecutionContext,
+  ): Promise<ProviderResult<DecisionSheet>>;
   generateScript(
     req: ScriptRequest,
     ctx: ProviderExecutionContext,

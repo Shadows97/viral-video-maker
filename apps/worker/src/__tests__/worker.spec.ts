@@ -411,8 +411,26 @@ describe('FFmpeg Ken Burns, Timeline Render & Thumbnail Overlay (Integration)', 
       });
       expect(existsSync(fadeFinal)).toBe(true);
       expect(fadeRendered.data.durationMs).toBeGreaterThanOrEqual(3500);
+
+      // 9. Test trimSilences safety guard (never cuts below 61.5s when clips are short)
+      const trimSafeOut = join(workDir, 'trim_safe.mp4');
+      const trimSafeRes = await renderer.renderTimeline({
+        audioMode: 'NATIVE_VIDEO',
+        trimSilences: true,
+        scenes: [
+          { order: 1, videoPath: nativeClip1, useNativeAudio: true, words: [{ word: 'Un', startMs: 0, endMs: 1000 }] },
+          { order: 2, videoPath: nativeClip2, useNativeAudio: true, words: [{ word: 'Deux', startMs: 0, endMs: 1000 }] },
+        ],
+        musicVolumeDb: -18,
+        transition: 'cut',
+        subtitleStyle: DEFAULT_SUBTITLE_STYLE,
+        outputPath: trimSafeOut,
+        workDir,
+      });
+      expect(existsSync(trimSafeOut)).toBe(true);
+      expect(trimSafeRes.data.durationMs).toBeGreaterThanOrEqual(3500);
     } finally {
       rmSync(workDir, { recursive: true, force: true });
     }
-  }, 90_000);
+  }, 120_000);
 });

@@ -7,6 +7,7 @@ import {
   BgmMood,
   CharacterSheetMode,
   CharacterStyleId,
+  DecisionSheet,
   DEFAULT_SUBTITLE_STYLE,
   DialogueLine,
   getCharacterStylePreset,
@@ -17,6 +18,7 @@ import {
   SceneTransition,
   stripFrenchAccents,
   SubtitleStyleSchema,
+  VideoResolution,
   ViralFormula,
   VisualBible,
   WordTimestamp,
@@ -42,6 +44,72 @@ export class PipelineProcessors {
     private readonly storage: WorkerStorage,
   ) {}
 
+  async handleGenerateDecisionSheet(projectId: string): Promise<void> {
+    const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
+    const { routing } = await resolveProjectRouting(projectId);
+    const provider = this.registry.getScript(routing.script.provider);
+    if (!provider.generateDecisionSheet) {
+      throw new Error(`Le provider "${routing.script.provider}" ne supporte pas la Fiche de Décision.`);
+    }
+    const apiKey = await getDecryptedProviderKey(routing.script.provider);
+    const modelUsed = routing.script.model || 'grok-4.20-0309-non-reasoning';
+    const projectFormat = (project.projectFormat || 'FACELESS_NARRATION') as ProjectFormat;
+
+    try {
+      const result = await provider.generateDecisionSheet(
+        {
+          title: project.title,
+          sourceContent: project.sourceContent,
+          projectFormat,
+          viralFormula: (project.viralFormula || 'CLASSIC_DRAMA') as ViralFormula,
+          nicheId: project.nicheId || undefined,
+          userTwist: project.userTwist || undefined,
+          keptMechanic: project.keptMechanic || undefined,
+          isPartOneCliffhanger: Boolean(project.isPartOneCliffhanger),
+          episodeNumber: project.episodeNumber ?? 1,
+          previousEpisodeContext: project.previousEpisodeSummary || undefined,
+        },
+        { apiKey, model: modelUsed },
+      );
+
+      await recordJobLog({ projectId, stage: 'DECISION_SHEET', usage: result.usage });
+
+      const chosenTitle = result.data.selected_title?.trim();
+      await prisma.project.update({
+        where: { id: projectId },
+        data: {
+          decisionSheet: result.data as unknown as object,
+          decisionApproved: false,
+          title:
+            !project.title?.trim() || project.title.trim().toLowerCase() === 'sans titre'
+              ? chosenTitle || project.title
+              : project.title,
+          status: 'DRAFT',
+          currentStage: 'SCRIPT',
+          progressPct: 100,
+          errorMessage: null,
+        },
+      });
+
+      await publishEvent({
+        projectId,
+        type: 'PROJECT_UPDATED',
+        stage: 'SCRIPT',
+        status: 'DRAFT',
+        progressPct: 100,
+        message: 'Fiche de l’histoire prête ! Validez les choix puis lancez les scènes.',
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.project.update({
+        where: { id: projectId },
+        data: { status: 'FAILED', errorMessage: message },
+      });
+      await publishEvent({ projectId, type: 'ERROR', stage: 'SCRIPT', message });
+      throw err;
+    }
+  }
+
   async handleGenerateScript(projectId: string): Promise<void> {
     const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
     const { routing, appSetting } = await resolveProjectRouting(projectId);
@@ -59,7 +127,7 @@ export class PipelineProcessors {
       stage: 'SCRIPT',
       status: 'SCRIPTING',
       progressPct: 25,
-      message: `Rédaction du storyboard (${projectFormat === 'ANIMATED_SHORT' ? 'Court-Métrage 3D Dialogué' : 'Faceless'}) via ${routing.script.provider}/${modelUsed}...`,
+      message: `Rédaction de l’histoire (${projectFormat === 'ANIMATED_SHORT' ? 'Mini-film dialogué' : 'Voix off'}) via ${modelUsed}...`,
     });
 
     try {
@@ -68,6 +136,11 @@ export class PipelineProcessors {
           ? appSetting?.dialogueScriptSystemPrompt || undefined
           : appSetting?.scriptSystemPrompt || undefined;
 
+      const decisionSheet =
+        project.decisionApproved && project.decisionSheet
+          ? (project.decisionSheet as unknown as DecisionSheet)
+          : undefined;
+
       const result = await provider.generateScript(
         {
           title: project.title,
@@ -75,6 +148,11 @@ export class PipelineProcessors {
           visualStyleHint: project.visualStyleHint || undefined,
           projectFormat,
           viralFormula: (project.viralFormula || 'CLASSIC_DRAMA') as ViralFormula,
+          nicheId: project.nicheId || undefined,
+          userTwist: project.userTwist || undefined,
+          keptMechanic: project.keptMechanic || undefined,
+          isPartOneCliffhanger: Boolean(project.isPartOneCliffhanger),
+          decisionSheet,
           episodeNumber: project.episodeNumber ?? 1,
           previousEpisodeContext: project.previousEpisodeSummary || undefined,
           enableScriptDoctor: true,
@@ -86,6 +164,17 @@ export class PipelineProcessors {
       await recordJobLog({ projectId, stage: 'SCRIPT', usage: result.usage });
 
       const defaultVideoMode = routing.video.provider === 'ffmpeg-ken-burns' ? 'KEN_BURNS' : 'AI';
+      const epNum = project.episodeNumber ?? 1;
+      const rawCaption = result.data.publish_caption_fr?.trim() || `${result.data.title_fr || project.title}`;
+      const needsPartPrefix = Boolean(project.isPartOneCliffhanger || epNum > 1);
+      const formattedCaption =
+        needsPartPrefix && !/^partie\s*\d+/i.test(rawCaption)
+          ? `Partie ${epNum} · ${rawCaption}`
+          : rawCaption;
+      const formattedHashtags =
+        result.data.publish_hashtags && result.data.publish_hashtags.length > 0
+          ? result.data.publish_hashtags.slice(0, 4)
+          : ['#histoiredefruits', '#storytimefr', '#pourtoi'];
 
       await prisma.$transaction(async (tx) => {
         await tx.scene.deleteMany({ where: { projectId } });
@@ -100,6 +189,8 @@ export class PipelineProcessors {
             wordCount: result.data.word_count,
             visualBible: result.data.visual_bible_en,
             bgmMood: result.data.bgm_mood || project.bgmMood || 'DRAMATIC_PIANO',
+            publishCaptionFr: formattedCaption,
+            publishHashtags: formattedHashtags as unknown as object,
             scriptReview: result.data.review_summary
               ? (result.data.review_summary as unknown as object)
               : undefined,
@@ -592,17 +683,25 @@ export class PipelineProcessors {
         }
       }
 
-      // Shot-to-shot visual continuity: attach previous scene image when continueFromPrevious is enabled!
-      if (scene.continueFromPrevious && scene.order > 1 && referenceImages.length < 5) {
-        const prevScene = await prisma.scene.findFirst({
-          where: { projectId, order: scene.order - 1 },
-        });
+      // Shot-to-shot visual continuity: attach previous scene image (or parent episode final shot for Part 2 Scene 1)
+      if (scene.continueFromPrevious && referenceImages.length < 5) {
+        const prevScene =
+          scene.order > 1
+            ? await prisma.scene.findFirst({ where: { projectId, order: scene.order - 1 } })
+            : project.parentProjectId
+              ? await prisma.scene.findFirst({
+                  where: { projectId: project.parentProjectId },
+                  orderBy: { order: 'desc' },
+                })
+              : null;
         if (prevScene?.imageKey) {
           try {
             const prevBuf = await this.storage.downloadBuffer(prevScene.imageKey);
             referenceImages.push({
               label:
-                'Immediately preceding shot (keep exact same location, weather, lighting, vehicle/room scale, and exact current outfit color & mud/cleanliness state)',
+                scene.order === 1
+                  ? 'Final shot of Part 1 (continue directly from this exact ending pose, bandages/prop/state, and location)'
+                  : 'Immediately preceding shot (keep exact same location, weather, lighting, vehicle/room scale, and exact current outfit color & mud/cleanliness state)',
               buffer: prevBuf,
               mimeType: prevScene.imageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
             });
@@ -1122,6 +1221,7 @@ export class PipelineProcessors {
                 motionPrompt: effectiveMotionPrompt,
                 durationSec: targetDurationSec,
                 aspectRatio: '9:16',
+                resolution: (project.videoResolution === '480p' ? '480p' : '720p') as VideoResolution,
                 sceneIndex: scene.order,
                 visibleCharacters: effectiveVisibleChars,
                 speakerVocalProfiles:
@@ -1477,6 +1577,7 @@ export class PipelineProcessors {
         scenes: sceneInputs,
         audioMode,
         bgmMood: (project.bgmMood || 'DRAMATIC_PIANO') as BgmMood,
+        trimSilences: project.trimSilences !== false,
         endingCtaText: project.endingCtaText || undefined,
         musicPath,
         musicVolumeDb: routing.render.musicVolumeDb ?? -18,

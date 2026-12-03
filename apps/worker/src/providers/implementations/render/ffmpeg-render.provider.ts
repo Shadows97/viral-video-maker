@@ -197,11 +197,28 @@ export class FfmpegRenderProvider implements IRenderProvider {
     let cumulativeMs = 0;
     let lastSceneStartMs = 0;
 
-    // 1. Normalize each scene clip + audio (supports TTS, Hybrid Lip-Sync TTS, STS, and Native Audio + FADE_BLACK!)
+    // 0. Measure raw total duration & compute safe silence-trimming budget (never dropping below 61.5s monetization threshold)
+    const MIN_MONETIZATION_MS = 61_500;
+    const rawClipDursMs: number[] = [];
+    let rawTotalMs = 0;
+    for (const sc of req.scenes) {
+      const dur =
+        sc.useNativeAudio || sc.useHybridVoiceOverlay || !sc.audioDurationMs
+          ? await probeMediaDurationMs(sc.videoPath)
+          : sc.audioDurationMs;
+      rawClipDursMs.push(dur);
+      rawTotalMs += dur;
+    }
+    let spareTrimBudgetMs =
+      req.trimSilences !== false && rawTotalMs > MIN_MONETIZATION_MS
+        ? rawTotalMs - MIN_MONETIZATION_MS
+        : 0;
+
+    // 1. Normalize each scene clip + audio (supports TTS, Hybrid Lip-Sync TTS, STS, Native Audio + FADE_BLACK + smart silence trim!)
     let prevEndedWithFadeBlack = false;
     for (let idx = 0; idx < req.scenes.length; idx++) {
       const scene = req.scenes[idx];
-      const clipDurationMs = await probeMediaDurationMs(scene.videoPath);
+      const clipDurationMs = rawClipDursMs[idx];
       const clipHasNativeAudio =
         scene.useNativeAudio || scene.useHybridVoiceOverlay
           ? await hasAudioStream(scene.videoPath)
@@ -296,8 +313,29 @@ export class FfmpegRenderProvider implements IRenderProvider {
           endMs: delayMs + Math.round(w.endMs / tempo),
         }));
       } else if (clipHasNativeAudio && scene.useNativeAudio) {
-        // NATIVE_VIDEO / NATIVE_LIPSYNC_STS mode: keep exact clip speed (1.0x) so lip-sync stays 100% locked!
-        sceneDurationMs = clipDurationMs;
+        // NATIVE_VIDEO / NATIVE_LIPSYNC_STS mode: keep 1.0x lip-sync speed, optionally trim leading/trailing dead air while preserving >= 61.5s total!
+        let clipStartSec = 0;
+        let trimmedDurMs = clipDurationMs;
+        if (spareTrimBudgetMs > 300 && clipDurationMs > 2800 && !(scene.audioPath && existsSync(scene.audioPath))) {
+          const sw = await detectSpeechWindow(scene.videoPath);
+          if (sw.hasAudio && sw.activeSpeechMs >= 500) {
+            const leadCutMs = sw.speechStartMs > 420 ? Math.min(450, sw.speechStartMs - 150) : 0;
+            const rawTailSilence = clipDurationMs - sw.speechEndMs;
+            const tailCutMs = rawTailSilence > 450 ? Math.min(500, rawTailSilence - 150) : 0;
+            const totalWantedTrim = Math.min(
+              spareTrimBudgetMs,
+              Math.max(0, Math.min(leadCutMs + tailCutMs, clipDurationMs - 2500)),
+            );
+            if (totalWantedTrim > 150) {
+              const actualLead = Math.min(leadCutMs, totalWantedTrim);
+              clipStartSec = Math.round(actualLead) / 1000;
+              trimmedDurMs = clipDurationMs - totalWantedTrim;
+              spareTrimBudgetMs -= totalWantedTrim;
+            }
+          }
+        }
+
+        sceneDurationMs = trimmedDurMs;
         const targetSec = Math.max(0.5, sceneDurationMs / 1000);
         const fadeOutFilter =
           fadeBlackOut && targetSec > 0.8
@@ -314,6 +352,7 @@ export class FfmpegRenderProvider implements IRenderProvider {
             '-y',
             '-loglevel',
             'warning',
+            ...(clipStartSec > 0 ? ['-ss', clipStartSec.toFixed(3)] : []),
             '-i',
             scene.videoPath,
             '-t',
@@ -335,13 +374,15 @@ export class FfmpegRenderProvider implements IRenderProvider {
         );
 
         // If STS converted audio is provided in scene.audioPath, use it; otherwise extract native audio
-        const audioSource = scene.audioPath && existsSync(scene.audioPath) ? scene.audioPath : scene.videoPath;
+        const hasStsAudio = Boolean(scene.audioPath && existsSync(scene.audioPath));
+        const audioSource = hasStsAudio ? scene.audioPath! : scene.videoPath;
         await execFileAsync(
           'ffmpeg',
           [
             '-y',
             '-loglevel',
             'warning',
+            ...(!hasStsAudio && clipStartSec > 0 ? ['-ss', clipStartSec.toFixed(3)] : []),
             '-i',
             audioSource,
             '-vn',

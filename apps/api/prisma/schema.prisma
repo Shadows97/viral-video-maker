@@ -65,10 +65,20 @@ model Project {
   projectFormat          String            @default("FACELESS_NARRATION")
   audioMode              String            @default("SINGLE_TTS")
   viralFormula           String?
+  userTwist              String?
+  keptMechanic           String?
+  nicheId                String            @default("FRUITS_DRAMA")
+  isPartOneCliffhanger   Boolean           @default(false)
+  decisionSheet          Json?
+  decisionApproved       Boolean           @default(false)
   parentProjectId        String?
   episodeNumber          Int               @default(1)
   previousEpisodeSummary String?
   bgmMood                String            @default("AUTO")
+  videoResolution        String            @default("720p")
+  trimSilences           Boolean           @default(true)
+  publishCaptionFr       String?
+  publishHashtags        Json?
   scriptReview           Json?
   qaEnabled              Boolean           @default(true)
   qaMaxAutoRetries       Int               @default(1)

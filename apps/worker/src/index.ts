@@ -18,7 +18,11 @@ async function bootstrap() {
     new Worker(
       QUEUE_NAMES.SCRIPT,
       async (job) => {
-        await processors.handleGenerateScript(job.data.projectId);
+        if (job.name === 'generate-decision-sheet') {
+          await processors.handleGenerateDecisionSheet(job.data.projectId);
+        } else {
+          await processors.handleGenerateScript(job.data.projectId);
+        }
       },
       { connection: redisConnection, concurrency: 2 },
     ),

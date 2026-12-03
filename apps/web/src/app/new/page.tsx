@@ -17,25 +17,28 @@ import {
 import {
   CHARACTER_STYLE_PRESETS,
   CharacterStyleId,
+  NICHE_PRESETS,
+  NicheId,
   ProjectAudioMode,
   ProjectFormat,
   ResearchResult,
   ResearchSourceMode,
+  VideoResolution,
   VIRAL_FORMULA_PRESETS,
   ViralFormula,
 } from '@virale/shared';
 import { apiFetch, PresetDto, ResearchSearchResponseDto } from '@/lib/api';
 
 const SOURCE_MODE_OPTIONS: Array<{ id: ResearchSourceMode; label: string; hint: string }> = [
-  { id: 'tiktok', label: 'TikTok & Formats Courts (Recommandé)', hint: 'Tendances TikTok, Reels & Shorts' },
-  { id: 'all', label: 'Tout (TikTok + Web + X)', hint: 'Veille croisée multi-sources' },
-  { id: 'x_only', label: 'X (Twitter) uniquement', hint: 'Threads et vidéos virales sur X' },
-  { id: 'web_only', label: 'Web & Actualités', hint: 'Articles, Reddit et faits insolites' },
+  { id: 'tiktok', label: 'Vidéos courtes (TikTok / Reels)', hint: 'Les formats qui fonctionnent cette semaine' },
+  { id: 'all', label: 'Tout Internet (TikTok + Web + X)', hint: 'Recherche élargie multi-sources' },
+  { id: 'x_only', label: 'Réseaux X (Twitter)', hint: 'Histoires et fils viraux' },
+  { id: 'web_only', label: 'Articles & Actualités', hint: 'Faits insolites et récits' },
 ];
 
 const LANG_OPTIONS = [
-  { code: 'en', label: 'Anglais (EN)' },
   { code: 'es', label: 'Espagnol (ES)' },
+  { code: 'en', label: 'Anglais (EN)' },
   { code: 'pt', label: 'Portugais (PT)' },
   { code: 'fr', label: 'Français (FR)' },
   { code: 'de', label: 'Allemand (DE)' },
@@ -46,13 +49,18 @@ export default function NewProjectPage() {
   const [tab, setTab] = useState<'research' | 'manual'>('research');
   const [presets, setPresets] = useState<PresetDto[]>([]);
   const [presetId, setPresetId] = useState<string>('');
-  const [projectFormat, setProjectFormat] = useState<ProjectFormat>('FACELESS_NARRATION');
-  const [audioMode, setAudioMode] = useState<ProjectAudioMode>('SINGLE_TTS');
+  const [projectFormat, setProjectFormat] = useState<ProjectFormat>('ANIMATED_SHORT');
+  const [audioMode, setAudioMode] = useState<ProjectAudioMode>('NATIVE_VIDEO');
+  const [nicheId, setNicheId] = useState<NicheId>('FRUITS_DRAMA');
   const [viralFormula, setViralFormula] = useState<ViralFormula>('CLASSIC_DRAMA');
   const [characterStyleId, setCharacterStyleId] = useState<CharacterStyleId>('FRUITS_PIXAR_CUTE');
-  const [endingCtaText, setEndingCtaText] = useState('ABONNE-TOI POUR LA PARTIE 2');
+  const [userTwist, setUserTwist] = useState('');
+  const [keptMechanic, setKeptMechanic] = useState('');
+  const [isPartOneCliffhanger, setIsPartOneCliffhanger] = useState(false);
+  const [videoResolution, setVideoResolution] = useState<VideoResolution>('720p');
+  const [endingCtaText, setEndingCtaText] = useState('Tu lui pardonnerais, toi ?');
   const [visualStyleHint, setVisualStyleHint] = useState(
-    'Cinématographique sombre réaliste, contraste fort, éclairage dramatique 9:16',
+    'Animation 3D style Pixar/Disney chaleureuse, expressions faciales exagérées, textures riches, éclairage cinématique doré 9:16',
   );
 
   function handleSelectFormat(fmt: ProjectFormat) {
@@ -71,8 +79,8 @@ export default function NewProjectPage() {
   }
 
   // Research state
-  const [topic, setTopic] = useState('mystères scientifiques et faits historiques insolites');
-  const [languages, setLanguages] = useState<string[]>(['en', 'es', 'pt']);
+  const [topic, setTopic] = useState('histoire de fruits drame famille');
+  const [languages, setLanguages] = useState<string[]>(['es', 'en', 'fr']);
   const [timeframe, setTimeframe] = useState<'24h' | '7d' | '30d'>('7d');
   const [sourceMode, setSourceMode] = useState<ResearchSourceMode>('tiktok');
   const [searching, setSearching] = useState(false);
@@ -128,6 +136,7 @@ export default function NewProjectPage() {
     niche?: string;
     sourceContent: string;
     sourceUrl?: string;
+    keptMechanicOverride?: string;
   }) {
     setCreating(true);
     setError(null);
@@ -141,11 +150,19 @@ export default function NewProjectPage() {
       const created = await apiFetch<{ id: string }>('/projects', {
         method: 'POST',
         body: JSON.stringify({
-          ...payload,
+          title: payload.title,
+          niche: payload.niche,
+          sourceContent: payload.sourceContent,
+          sourceUrl: payload.sourceUrl,
           visualStyleHint,
           projectFormat,
           audioMode,
           viralFormula,
+          nicheId,
+          userTwist: userTwist.trim() || undefined,
+          keptMechanic: payload.keptMechanicOverride?.trim() || keptMechanic.trim() || undefined,
+          isPartOneCliffhanger,
+          videoResolution,
           bgmMood,
           characterStyleId,
           endingCtaText: projectFormat === 'ANIMATED_SHORT' ? endingCtaText : undefined,
@@ -163,10 +180,10 @@ export default function NewProjectPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-white">
-          Étape 1 — Veille Virale & Nouveau Projet
+          Étape 1 — Trouver une idée et lancer votre vidéo
         </h1>
         <p className="text-sm text-zinc-400">
-          Détectez des sujets viraux internationaux via Grok Live Search (Web + X) ou collez directement un script étranger / une idée brute.
+          Cherchez une histoire qui cartonne cette semaine (en français, espagnol ou anglais) ou écrivez directement votre propre idée.
         </p>
       </div>
 
@@ -176,31 +193,13 @@ export default function NewProjectPage() {
         </div>
       )}
 
-      {/* Format de Vidéo Selector (Faceless vs Court-Métrage Dialogué 3D) */}
-      <div className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
+      {/* Format de Vidéo & Niche */}
+      <div className="space-y-5 rounded-2xl border border-studio-border bg-studio-panel p-5">
         <div>
           <span className="mb-2 block text-xs font-semibold text-zinc-300">
-            Format de production vidéo
+            Quel genre de vidéo voulez-vous créer ?
           </span>
           <div className="grid gap-3 md:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => handleSelectFormat('FACELESS_NARRATION')}
-              className={`rounded-xl border p-3.5 text-left transition ${
-                projectFormat === 'FACELESS_NARRATION'
-                  ? 'border-violet-500 bg-violet-600/20 text-white'
-                  : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
-              }`}
-            >
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Mic className="h-4 w-4 text-violet-400" />
-                Vidéo Faceless (Narration voix off)
-              </div>
-              <p className="mt-1 text-xs text-zinc-400">
-                16–20 scènes rythmées, 1 voix off narrative, idéal histoires vraies, mystères, documentaires.
-              </p>
-            </button>
-
             <button
               type="button"
               onClick={() => handleSelectFormat('ANIMATED_SHORT')}
@@ -212,42 +211,92 @@ export default function NewProjectPage() {
             >
               <div className="flex items-center gap-2 text-sm font-bold">
                 <Clapperboard className="h-4 w-4 text-fuchsia-400" />
-                Court-Métrage Dialogué 3D (Style Pixar / Série)
+                Mini-film avec dialogues (Recommandé)
               </div>
               <p className="mt-1 text-xs text-zinc-400">
-                Multi-personnages récurrents, dialogues + lip-sync natif ou multi-voix FR, continuité de plan &amp; bandeau fin d’épisode.
+                Personnages parlants de plus d’une minute, histoire en 12 à 16 scènes, suite possible en Partie 2.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectFormat('FACELESS_NARRATION')}
+              className={`rounded-xl border p-3.5 text-left transition ${
+                projectFormat === 'FACELESS_NARRATION'
+                  ? 'border-violet-500 bg-violet-600/20 text-white'
+                  : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <Mic className="h-4 w-4 text-violet-400" />
+                Histoire racontée (voix off)
+              </div>
+              <p className="mt-1 text-xs text-zinc-400">
+                Une voix raconte l’histoire par-dessus des images animées. Idéal faits réels, énigmes et récits courts.
               </p>
             </button>
           </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
-              Preset de routage IA (modifiable à tout moment)
+        {/* 12 Cartes de Niches */}
+        <div>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-zinc-300">
+              Thème / Niche de votre histoire
             </span>
-            <select
-              value={presetId}
-              onChange={(e) => setPresetId(e.target.value)}
-              className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
-            >
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} — {p.description}
-                </option>
-              ))}
-            </select>
-          </label>
+            <span className="text-[11px] text-zinc-400">
+              Personnages 100 % inventés · aucune vraie personne ni marque copiée
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {NICHE_PRESETS.map((niche) => (
+              <button
+                key={niche.id}
+                type="button"
+                onClick={() => {
+                  setNicheId(niche.id);
+                  setCharacterStyleId(niche.defaultStyleId);
+                }}
+                className={`rounded-xl border p-2.5 text-left transition ${
+                  nicheId === niche.id
+                    ? 'border-violet-500 bg-violet-600/20 text-white'
+                    : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-xs font-bold text-white">
+                  <span className="truncate">{niche.labelFr}</span>
+                  <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[9px] text-zinc-200">
+                    {niche.badge}
+                  </span>
+                </div>
+                <p className="mt-0.5 line-clamp-2 text-[10px] text-zinc-400">{niche.shortDescFr}</p>
+              </button>
+            ))}
+          </div>
+        </div>
 
+        {/* Ma touche personnelle & Mécanique */}
+        <div className="grid gap-3 md:grid-cols-2">
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
-              Direction visuelle souhaitée (Style)
+            <span className="mb-1.5 block text-xs font-semibold text-emerald-300">
+              Ma touche personnelle (facultatif — ce qui rend votre vidéo unique)
             </span>
             <input
-              value={visualStyleHint}
-              onChange={(e) => setVisualStyleHint(e.target.value)}
-              placeholder="Ex: Animation 3D stylisée Pixar chaleureuse, photoréaliste 8K, anime dramatique..."
-              className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+              value={userTwist}
+              onChange={(e) => setUserTwist(e.target.value)}
+              placeholder="Ex: Une valise rose laissée devant la porte à minuit, une clé cassée..."
+              className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
+              Mécanique à garder d’une vidéo qui marche (facultatif)
+            </span>
+            <input
+              value={keptMechanic}
+              onChange={(e) => setKeptMechanic(e.target.value)}
+              placeholder="Ex: Enfant rejeté pour une marque visible, retournement par un ticket caché..."
+              className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
             />
           </label>
         </div>
@@ -256,7 +305,7 @@ export default function NewProjectPage() {
           <div className="space-y-4 border-t border-studio-border pt-4">
             <div>
               <span className="mb-2 block text-xs font-semibold text-fuchsia-300">
-                Formule Virale (mécanique narrative &amp; rebondissements)
+                Type d’histoire (structure du scénario)
               </span>
               <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                 {VIRAL_FORMULA_PRESETS.map((vf) => (
@@ -288,7 +337,7 @@ export default function NewProjectPage() {
             <div className="grid gap-4 md:grid-cols-3">
               <label className="block">
                 <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
-                  Univers visuel (13 styles dont Compteur / Cristaux)
+                  Style visuel des personnages
                 </span>
                 <select
                   value={characterStyleId}
@@ -297,7 +346,7 @@ export default function NewProjectPage() {
                 >
                   {CHARACTER_STYLE_PRESETS.map((st) => (
                     <option key={st.id} value={st.id}>
-                      {st.name} ({st.badge})
+                      {st.name}
                     </option>
                   ))}
                 </select>
@@ -305,7 +354,7 @@ export default function NewProjectPage() {
 
               <label className="block">
                 <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
-                  Mode Audio &amp; Dialogues
+                  Comment faire parler les personnages ?
                 </span>
                 <select
                   value={audioMode}
@@ -313,37 +362,100 @@ export default function NewProjectPage() {
                   className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
                 >
                   <option value="NATIVE_VIDEO">
-                    Audio Natif Lip-Sync + SFX (Grok 1.5)
+                    Voix directe du clip (Recommandé · bouche 100 % synchro)
                   </option>
                   <option value="HYBRID_LIPSYNC_TTS">
-                    Hybrid Lip-Sync + Voix Fixes (Gemini / ElevenLabs / Edge)
+                    Voix fixes synchronisées (Google Gemini / Gratuite)
                   </option>
                   <option value="NATIVE_LIPSYNC_STS">
-                    Native Lip-Sync + ElevenLabs STS 1:1 (Timbre verouillé)
+                    Voix de studio (timbre verrouillé ElevenLabs)
                   </option>
                   <option value="MULTI_VOICE_TTS">
-                    Multi-Voix FR (Gemini TTS / ElevenLabs / Edge-TTS)
+                    Plusieurs voix off (une par personnage)
                   </option>
                   <option value="SINGLE_TTS">
-                    Voix Off Unique narrative
+                    Une seule voix off qui raconte
                   </option>
                 </select>
               </label>
 
               <label className="block">
                 <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
-                  CTA fin d’épisode (centré 1,9 s à la fin)
+                  Qualité &amp; coût des clips vidéo
+                </span>
+                <select
+                  value={videoResolution}
+                  onChange={(e) => setVideoResolution(e.target.value as VideoResolution)}
+                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
+                >
+                  <option value="720p">Standard HD (720p · conseillé)</option>
+                  <option value="480p">Mode Économique (480p)</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-studio-border bg-studio-bg px-3.5 py-2.5 text-xs text-zinc-200">
+                <input
+                  type="checkbox"
+                  checked={isPartOneCliffhanger}
+                  onChange={(e) => setIsPartOneCliffhanger(e.target.checked)}
+                />
+                <span>
+                  <strong>Prévoir en 2 parties</strong> — arrêter la Partie 1 juste avant le retournement (donne envie d’aller voir la Partie 2)
+                </span>
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-zinc-400">
+                  Question finale affichée à la fin (10 mots max)
                 </span>
                 <input
                   value={endingCtaText}
                   onChange={(e) => setEndingCtaText(e.target.value)}
-                  placeholder="Ex: ABONNE-TOI POUR LA PARTIE 2"
-                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
+                  placeholder="Ex: Tu lui pardonnerais, toi ?"
+                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-fuchsia-500 focus:outline-none"
                 />
               </label>
             </div>
           </div>
         )}
+
+        <details className="rounded-xl border border-studio-border/70 bg-studio-bg/50 px-3.5 py-2.5">
+          <summary className="cursor-pointer text-xs font-semibold text-zinc-400 hover:text-zinc-200">
+            Options avancées (facultatif — réglage des moteurs IA et style écrit)
+          </summary>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                Configuration automatique choisie
+              </span>
+              <select
+                value={presetId}
+                onChange={(e) => setPresetId(e.target.value)}
+                className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+              >
+                {presets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                Précision de style visuel (facultatif)
+              </span>
+              <input
+                value={visualStyleHint}
+                onChange={(e) => setVisualStyleHint(e.target.value)}
+                placeholder="Ex: Animation 3D chaleureuse, lumière naturelle..."
+                className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+              />
+            </label>
+          </div>
+        </details>
       </div>
 
       {/* Mode Switcher */}
@@ -358,7 +470,7 @@ export default function NewProjectPage() {
           }`}
         >
           <Globe2 className="h-4 w-4 shrink-0" />
-          Veille Virale IA (Web + X)
+          Chercher une idée qui marche déjà
         </button>
         <button
           type="button"
@@ -370,7 +482,7 @@ export default function NewProjectPage() {
           }`}
         >
           <FileText className="h-4 w-4 shrink-0" />
-          Import manuel (script / lien / idée)
+          Écrire ou coller ma propre histoire
         </button>
       </div>
 
@@ -382,7 +494,7 @@ export default function NewProjectPage() {
           >
             <div>
               <span className="mb-2 block text-xs font-semibold text-zinc-300">
-                Source prioritaire de la veille virale (Grok Live Search)
+                Où chercher l’inspiration ?
               </span>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {SOURCE_MODE_OPTIONS.map((opt) => (
@@ -409,34 +521,34 @@ export default function NewProjectPage() {
             <div className="grid gap-4 md:grid-cols-[1fr_180px]">
               <label className="block">
                 <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
-                  Niche / Thématique à explorer
+                  Sujet ou mots-clés à chercher
                 </span>
                 <input
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
                   required
-                  placeholder="Ex: psychologie noire, découvertes spatiales, faits divers insolites..."
+                  placeholder="Ex: histoire de fruits, drame famille, chat sauvé..."
                   className="w-full rounded-xl border border-studio-border bg-studio-bg px-3.5 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
                 />
               </label>
 
               <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Fenêtre temporelle</span>
+                <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Période</span>
                 <select
                   value={timeframe}
                   onChange={(e) => setTimeframe(e.target.value as '24h' | '7d' | '30d')}
                   className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
                 >
                   <option value="24h">Dernières 24h</option>
-                  <option value="7d">7 derniers jours</option>
-                  <option value="30d">30 derniers jours</option>
+                  <option value="7d">Cette semaine</option>
+                  <option value="30d">Ce mois-ci</option>
                 </select>
               </label>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium text-zinc-400">Langues sources :</span>
+                <span className="text-xs font-medium text-zinc-400">Langues à explorer :</span>
                 {LANG_OPTIONS.map((l) => (
                   <button
                     key={l.code}
@@ -459,7 +571,7 @@ export default function NewProjectPage() {
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50 sm:w-auto"
               >
                 {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                {searching ? 'Veille Grok en cours...' : 'Rechercher des sujets viraux'}
+                {searching ? 'Recherche en cours...' : 'Trouver des idées virales'}
               </button>
             </div>
           </form>
@@ -513,7 +625,7 @@ export default function NewProjectPage() {
                     )}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
                       <span>
-                        <strong>Angle viral :</strong> {item.viral_angle_fr} · Source : {item.source_name}
+                        <strong>Ce qu’il faut garder :</strong> {item.viral_angle_fr}
                       </span>
                       {item.source_url && item.source_url.startsWith('http') && (
                         <a
@@ -522,7 +634,7 @@ export default function NewProjectPage() {
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 font-semibold text-violet-300 hover:underline"
                         >
-                          Source
+                          Voir l’original
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
@@ -537,13 +649,14 @@ export default function NewProjectPage() {
                         title: item.title,
                         niche: topic,
                         sourceUrl: item.source_url,
-                        sourceContent: `Hook suggéré: ${item.hook_idea_fr}\n\nAngle viral: ${item.viral_angle_fr}\n\nRésumé détaillé:\n${item.summary_fr}`,
+                        keptMechanicOverride: item.viral_angle_fr,
+                        sourceContent: `Accroche proposée: ${item.hook_idea_fr}\n\nMécanique à garder: ${item.viral_angle_fr}\n\nRésumé détaillé:\n${item.summary_fr}`,
                       })
                     }
                     className="mt-2 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
                   >
                     <Sparkles className="h-4 w-4" />
-                    Valider ce sujet et ouvrir le Studio
+                    Choisir cette idée et continuer
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -563,26 +676,26 @@ export default function NewProjectPage() {
           className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5"
         >
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Titre du projet</span>
+            <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Titre de votre vidéo (2 à 5 mots)</span>
             <input
               required
               value={manualTitle}
               onChange={(e) => setManualTitle(e.target.value)}
-              placeholder="Ex: L'homme qui a survécu 438 jours à la dérive dans le Pacifique"
+              placeholder="Ex: Elle ferme la porte"
               className="w-full rounded-xl border border-studio-border bg-studio-bg px-3.5 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
             />
           </label>
 
           <label className="block">
             <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
-              Script étranger, transcription, article ou idée détaillée
+              Racontez votre idée (ou collez un texte en français, espagnol ou anglais)
             </span>
             <textarea
               required
               rows={8}
               value={manualSource}
               onChange={(e) => setManualSource(e.target.value)}
-              placeholder="Collez ici un script en anglais/espagnol, une transcription TikTok/YouTube, ou les faits détaillés de votre histoire..."
+              placeholder="Décrivez qui veut quoi, ce qui l’en empêche, et comment ça se termine..."
               className="w-full rounded-xl border border-studio-border bg-studio-bg p-3.5 text-sm text-white focus:border-violet-500 focus:outline-none"
             />
           </label>
@@ -594,7 +707,7 @@ export default function NewProjectPage() {
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50 sm:w-auto"
             >
               {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-              Créer le projet & passer à l’étape 2 (Scénario)
+              Créer la vidéo et passer à l’histoire
             </button>
           </div>
         </form>

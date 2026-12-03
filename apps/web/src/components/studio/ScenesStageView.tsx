@@ -162,10 +162,10 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-bold text-white">
-              Étape 4 — Images 9:16 & Prévisualisation Complète des Scènes
+              Étape 4 — Images des scènes ({readyImages}/{totalScenes})
             </h2>
             <p className="text-sm text-zinc-400">
-              {readyImages}/{totalScenes} images prêtes. Prévisualisez votre animatic complet, régénérez individuellement toute scène imparfaite et choisissez IA vs Ken Burns avant de valider.
+              Vérifiez les images avant d’animer la vidéo. Vous pouvez refaire une seule image ratée sans toucher aux autres.
             </p>
           </div>
 
@@ -182,10 +182,10 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
                 <ImageIcon className="h-4 w-4" />
               )}
               {readyImages === 0
-                ? `Générer les ${totalScenes} images 9:16`
+                ? `Créer les ${totalScenes} images`
                 : readyImages < totalScenes
-                  ? `Reprendre (${totalScenes - readyImages} restantes)`
-                  : 'Toutes les images prêtes'}
+                  ? `Terminer (${totalScenes - readyImages} restantes)`
+                  : 'Toutes les images sont prêtes'}
             </button>
 
             <button
@@ -193,10 +193,10 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
               disabled={busy}
               onClick={handleGenerateAudioPreview}
               className="inline-flex items-center gap-1.5 rounded-xl border border-studio-border bg-studio-card px-3.5 py-2.5 text-xs font-semibold text-zinc-200 hover:border-violet-500"
-              title="Gratuit avec Edge-TTS : permet d'écouter la voix off dans la prévisualisation animatic avant de lancer la vidéo"
+              title="Permet d'écouter un aperçu gratuit des voix sur les images avant d'animer"
             >
               <Mic className="h-4 w-4 text-violet-400" />
-              Pré-écouter Voix Off (Gratuit)
+              Écouter un aperçu (gratuit)
             </button>
           </div>
         </div>
@@ -209,23 +209,23 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
                 <div className="flex items-center gap-2.5 rounded-xl border border-fuchsia-500/35 bg-fuchsia-950/20 px-3 py-1.5">
                   <img
                     src={mediaUrl(project.characterSheetImageKey)}
-                    alt="Planche"
+                    alt="Image modèle"
                     className="h-10 w-6 rounded object-cover"
                   />
                   <div className="text-[11px]">
                     <div className="inline-flex items-center gap-1 font-bold text-fuchsia-200">
                       <Layers className="h-3 w-3" />
-                      Planche Personnages active (&lt;IMAGE_0&gt;)
+                      Image modèle des personnages active
                     </div>
                     <div className="text-zinc-400">
-                      Toutes les scènes réutilisent exactement cette fiche.
+                      Chaque scène garde exactement les mêmes visages et tenues.
                     </div>
                   </div>
                 </div>
               )}
 
             <label
-              title="Copie l'image de la Scène 1 sur la dernière scène pour créer une boucle visuelle TikTok. Déconseillé pour un Court-Métrage 3D dont la scène finale se passe dans un autre décor !"
+              title="Copie l'image de la scène 1 à la toute fin pour boucler la vidéo en continu. Déconseillé si la fin se passe ailleurs !"
               className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-zinc-200"
             >
               <input
@@ -235,10 +235,10 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
               />
               <Repeat className="h-3.5 w-3.5 text-emerald-400" />
               <span>
-                Boucle fermée (Dernière = Scène 1)
+                Boucle fluide avec le début
                 {project.projectFormat === 'ANIMATED_SHORT' && (
                   <span className="ml-1.5 text-[10px] text-amber-300">
-                    (déconseillé si cliffhanger dans un autre lieu)
+                    (déconseillé si votre fin révèle un secret ailleurs)
                   </span>
                 )}
               </span>
@@ -252,23 +252,23 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
                 className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-900/40"
               >
                 <Repeat className="h-3.5 w-3.5" />
-                Copier Scène 1 → Scène {project.scenes.length} (0 $)
+                Reprendre l’image 1 pour la fin (gratuit)
               </button>
             )}
           </div>
         </div>
 
-        {/* Bulk AI vs Ken Burns selector + Validation Gate */}
+        {/* Bulk Animation Mode selector + Validation Gate */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-studio-border pt-4">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-zinc-400">Mode d’animation prévu à l’étape 5 :</span>
+            <span className="text-zinc-400">Type d’animation à l’étape suivante :</span>
             <button
               type="button"
               onClick={() => handleSetAllVideoMode('AI')}
               className="inline-flex items-center gap-1 rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1 font-semibold text-zinc-200 hover:border-violet-500"
             >
               <Sparkles className="h-3.5 w-3.5 text-violet-400" />
-              Tout en Vidéo IA
+              Tout en animation complète
             </button>
             <button
               type="button"
@@ -276,10 +276,10 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
               className="inline-flex items-center gap-1 rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1 font-semibold text-emerald-300 hover:border-emerald-500"
             >
               <Zap className="h-3.5 w-3.5" />
-              Tout en Ken Burns Éco (0 $)
+              Tout en zoom léger (gratuit)
             </button>
             <span className="text-zinc-400">
-              ({aiVideoScenesCount} IA / {totalScenes - aiVideoScenesCount} Ken Burns — coût vidéo estimé : ~${estVideoCost})
+              ({aiVideoScenesCount} animées / {totalScenes - aiVideoScenesCount} zoom léger — ~${estVideoCost})
             </span>
           </div>
 
@@ -290,7 +290,7 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
           >
             <CheckCircle2 className="h-4 w-4" />
-            Valider toutes les scènes → Animation Vidéo
+            Valider les images → Animer les clips
           </button>
         </div>
       </div>
@@ -361,7 +361,7 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
                 </div>
               </div>
 
-              <div className="flex flex-1 flex-col gap-2.5 p-3.5">
+                <div className="flex flex-1 flex-col gap-2.5 p-3.5">
                 {((scene.charactersInScene && scene.charactersInScene.length > 0) ||
                   scene.continueFromPrevious) && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -375,30 +375,35 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
                     ))}
                     {scene.continueFromPrevious && (
                       <span className="rounded-full bg-violet-600/25 px-2 py-0.5 font-semibold text-violet-200">
-                        Continuité #{scene.order - 1}
+                        Même décor que #{scene.order - 1}
                       </span>
                     )}
                   </div>
                 )}
                 <p className="text-xs font-medium text-zinc-100">{scene.narrationText}</p>
 
-                <textarea
-                  rows={2}
-                  value={draft.imagePrompt ?? scene.imagePrompt}
-                  onChange={(e) =>
-                    setPromptDrafts((prev) => ({
-                      ...prev,
-                      [scene.id]: { ...prev[scene.id], imagePrompt: e.target.value },
-                    }))
-                  }
-                  placeholder="Prompt image (EN)"
-                  className="w-full rounded-lg border border-studio-border bg-studio-bg p-2 text-[11px] text-zinc-300 focus:border-violet-500 focus:outline-none"
-                />
+                <details className="rounded-lg border border-studio-border/60 bg-studio-bg/40 px-2.5 py-1.5">
+                  <summary className="cursor-pointer text-[11px] font-medium text-zinc-400 hover:text-zinc-200">
+                    Modifier la consigne image (avancé)
+                  </summary>
+                  <textarea
+                    rows={2}
+                    value={draft.imagePrompt ?? scene.imagePrompt}
+                    onChange={(e) =>
+                      setPromptDrafts((prev) => ({
+                        ...prev,
+                        [scene.id]: { ...prev[scene.id], imagePrompt: e.target.value },
+                      }))
+                    }
+                    placeholder="Consigne visuelle en anglais"
+                    className="mt-1.5 w-full rounded-lg border border-studio-border bg-studio-bg p-2 text-[11px] text-zinc-300 focus:border-violet-500 focus:outline-none"
+                  />
+                </details>
 
                 <div className="mt-auto flex items-center justify-between gap-2 pt-1">
                   <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
                     <Film className="h-3.5 w-3.5" />
-                    {scene.videoMode === 'AI' ? 'Grok Video' : 'Ken Burns'}
+                    {scene.videoMode === 'AI' ? 'Animation complète' : 'Zoom léger (gratuit)'}
                   </span>
                   <button
                     type="button"
@@ -407,7 +412,7 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
                     className="inline-flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-card px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-violet-500 disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${isGen ? 'animate-spin' : ''}`} />
-                    Régénérer l’image
+                    Refaire cette image
                   </button>
                 </div>
               </div>

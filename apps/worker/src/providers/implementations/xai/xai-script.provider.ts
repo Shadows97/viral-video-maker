@@ -4,7 +4,12 @@ import {
   CharacterProposalsResponseSchema,
   CharacterSheetPromptRequest,
   countFrenchWords,
+  DecisionSheet,
+  DecisionSheetRequest,
+  DecisionSheetSchema,
+  DEFAULT_CHARACTER_SHEET_SYSTEM_PROMPT,
   DEFAULT_CHARACTER_SYSTEM_PROMPT,
+  DEFAULT_DECISION_SHEET_SYSTEM_PROMPT,
   DEFAULT_DIALOGUE_SCRIPT_SYSTEM_PROMPT,
   DEFAULT_MULTI_CHARACTER_SYSTEM_PROMPT,
   DEFAULT_SCRIPT_DOCTOR_SYSTEM_PROMPT,
@@ -13,6 +18,7 @@ import {
   estimateCostUsd,
   GeneratedStoryboardWithReview,
   getCharacterStylePreset,
+  getNichePreset,
   IScriptProvider,
   lintStoryboard,
   ProviderExecutionContext,
@@ -54,6 +60,65 @@ function normalizeStoryboardComputedFields(raw: StructuredStoryboard): Structure
 
 export class XaiScriptProvider implements IScriptProvider {
   readonly name = 'xai';
+
+  async generateDecisionSheet(
+    req: DecisionSheetRequest,
+    ctx: ProviderExecutionContext,
+  ): Promise<ProviderResult<DecisionSheet>> {
+    if (!ctx.apiKey) throw new Error('Clé API xAI manquante.');
+    const model = ctx.model || 'grok-4.20-0309-non-reasoning';
+    const startedAt = Date.now();
+    const niche = getNichePreset(req.nicheId);
+    const formula = VIRAL_FORMULA_PRESETS.find((f) => f.id === req.viralFormula);
+
+    const twistLine = req.userTwist?.trim()
+      ? `\nMA TOUCHE PERSONNELLE IMPOSÉE (PRIORITÉ ABSOLUE sur tout le reste) : ${req.userTwist.trim()}`
+      : '';
+    const mechanicLine = req.keptMechanic?.trim()
+      ? `\nMÉCANIQUE À GARDER de la source (change noms, lieu, motif, fin et chaque réplique) : ${req.keptMechanic.trim()}`
+      : '';
+    const partLine = req.isPartOneCliffhanger
+      ? `\nFORMAT PARTIE 1 : la dernière scène s'arrête juste avant le retournement, sur la question dite à voix haute par celui qu'on rejette.`
+      : req.episodeNumber && req.episodeNumber > 1
+        ? `\nFORMAT PARTIE ${req.episodeNumber} (Suite) : structure en 4 temps : (1) 4-6 premières secondes payant la question précédente, (2) 1 obstacle neuf, (3) 1 retournement neuf, (4) nouvelle question. Contexte : ${req.previousEpisodeContext || ''}`
+        : '';
+
+    const userPrompt = `Titre / Idée de départ : ${req.title || 'Court-métrage viral'}
+Niche (${niche.labelFr}) : ${niche.promptInjectionFr}
+Sécurité légale : ${niche.safetyGuardEn}
+${formula ? `Formule (${formula.name}) : ${formula.scriptDirectiveFr}` : ''}${twistLine}${mechanicLine}${partLine}
+
+Matière source :
+"""
+${req.sourceContent}
+"""`;
+
+    const res = await xaiChatJson({
+      apiKey: ctx.apiKey,
+      baseUrl: ctx.baseUrl,
+      model,
+      systemPrompt: req.systemPrompt || DEFAULT_DECISION_SHEET_SYSTEM_PROMPT,
+      userPrompt,
+      temperature: 0.7,
+    });
+
+    const parsed = DecisionSheetSchema.parse(res.json);
+    return {
+      data: parsed,
+      usage: {
+        provider: this.name,
+        model,
+        inputTokens: res.inputTokens,
+        outputTokens: res.outputTokens,
+        costUsd: estimateCostUsd({
+          model,
+          inputTokens: res.inputTokens,
+          outputTokens: res.outputTokens,
+        }),
+        durationMs: Date.now() - startedAt,
+      },
+    };
+  }
 
   async generateScript(
     req: ScriptRequest,
@@ -196,9 +261,21 @@ ${JSON.stringify(parsed, null, 2)}`,
   private buildFacelessPrompt(req: ScriptRequest): string {
     const targetMin = req.targetWordCountMin ?? 158;
     const targetMax = req.targetWordCountMax ?? 175;
-    return `Titre / Sujet : ${req.title || 'Sans titre'}
+    const niche = getNichePreset(req.nicheId);
+    const twistBlock = req.userTwist?.trim()
+      ? `\nMA TOUCHE PERSONNELLE IMPOSÉE (passe avant tout le reste) : ${req.userTwist.trim()}`
+      : '';
+    const mechanicBlock = req.keptMechanic?.trim()
+      ? `\nMÉCANIQUE À GARDER : ${req.keptMechanic.trim()}`
+      : '';
+    const sheetBlock = req.decisionSheet
+      ? `\nFICHE DE DÉCISION VALIDÉE (respecte STRICTEMENT titre, lieu, retournement, objet planté et fil) :\n${JSON.stringify(req.decisionSheet, null, 2)}`
+      : '';
+
+    return `Titre / Sujet : ${req.decisionSheet?.selected_title || req.title || 'Sans titre'}
+Niche (${niche.labelFr}) : ${niche.promptInjectionFr} (${niche.safetyGuardEn})
 Style visuel souhaité : ${req.visualStyleHint || 'Cinématographique immersif haute qualité, contraste fort'}
-Longueur stricte : entre ${targetMin} et ${targetMax} mots en français (pour ~${req.targetDurationSec ?? 65} secondes).
+Longueur stricte : entre ${targetMin} et ${targetMax} mots en français (pour ~${req.targetDurationSec ?? 65} secondes).${twistBlock}${mechanicBlock}${sheetBlock}
 
 Matière source / histoire à adapter en français viral :
 """
@@ -207,9 +284,11 @@ ${req.sourceContent}
 
 Retourne STRICTEMENT un objet JSON au format exact :
 {
-  "title_fr": "...",
+  "title_fr": "2 à 5 mots nommant le tort",
   "full_voiceover_fr": "...",
   "word_count": 165,
+  "publish_caption_fr": "Une phrase d'accroche sans révéler la fin.",
+  "publish_hashtags": ["#histoire", "#storytimefr", "#pourtoi"],
   "visual_bible_en": {
     "art_style": "...",
     "color_palette": "...",
@@ -221,8 +300,9 @@ Retourne STRICTEMENT un objet JSON au format exact :
     {
       "index": 1,
       "beat": "HOOK",
+      "shot_type": "TWO_SHOT",
       "narration_fr": "...",
-      "estimated_duration": 3.5,
+      "estimated_duration": 3.8,
       "image_prompt_en": "...",
       "motion_prompt_en": "..."
     }
@@ -232,22 +312,36 @@ Retourne STRICTEMENT un objet JSON au format exact :
 
   private buildAnimatedShortPrompt(req: ScriptRequest): string {
     const formula = VIRAL_FORMULA_PRESETS.find((f) => f.id === req.viralFormula);
+    const niche = getNichePreset(req.nicheId);
     const formulaBlock = formula
-      ? `\nMécanique Virale imposée (${formula.name}) :\n${formula.scriptDirectiveFr}\n`
+      ? `\nMécanique imposée (${formula.name}) :\n${formula.scriptDirectiveFr}\n`
+      : '';
+    const nicheBlock = `\nNiche (${niche.labelFr}) : ${niche.promptInjectionFr}\nSécurité légale : ${niche.safetyGuardEn}\n`;
+    const twistBlock = req.userTwist?.trim()
+      ? `\nMA TOUCHE PERSONNELLE IMPOSÉE (PRIORITÉ ABSOLUE sur tout le reste) : ${req.userTwist.trim()}\n`
+      : '';
+    const mechanicBlock = req.keptMechanic?.trim()
+      ? `\nMÉCANIQUE À GARDER de la vidéo source (change noms, lieu, motif, fin et chaque réplique) : ${req.keptMechanic.trim()}\n`
+      : '';
+    const partOneBlock = req.isPartOneCliffhanger
+      ? `\nCECI EST LA PARTIE 1 : la dernière scène s'arrête juste avant le retournement (sur une porte fermée, un bandage ou un secret pas encore dit), et la dernière réplique pose une question au public (<= 10 mots).\n`
       : '';
     const sequelBlock = req.previousEpisodeContext?.trim()
-      ? `\nCONTEXTE SUITE DIRECTE (ÉPISODE ${req.episodeNumber || 2}) — conserve EXACTEMENT les mêmes noms de personnages, personnalités et reprends l'histoire immédiatement après le cliffhanger précédent :\n"""\n${req.previousEpisodeContext.trim()}\n"""\n`
+      ? `\nCONTEXTE PARTIE ${req.episodeNumber || 2} (SUITE EN 4 TEMPS) : (1) les 4 à 6 premières secondes paient la question de la partie 1 ; (2) 1 seul obstacle neuf ; (3) 1 retournement neuf ; (4) nouvelle question finale. Mêmes noms. Scène 1 "continue_from_previous": true.\nRésumé épisode précédent :\n"""\n${req.previousEpisodeContext.trim()}\n"""\n`
+      : '';
+    const sheetBlock = req.decisionSheet
+      ? `\nFICHE DE DÉCISION VALIDÉE PAR L'UTILISATEUR (verrou absolu sur titre="${req.decisionSheet.selected_title}", 1re réplique="${req.decisionSheet.selected_opening_line}", lieu="${req.decisionSheet.single_location_en}", marque="${req.decisionSheet.visible_mark_fr}", casting, fil) :\n${JSON.stringify(req.decisionSheet, null, 2)}\n`
       : '';
 
-    return `Titre / Concept de départ : ${req.title || 'Court-métrage 3D viral'}${req.episodeNumber && req.episodeNumber > 1 ? ` (Partie ${req.episodeNumber})` : ''}
-Style visuel 3D souhaité : ${req.visualStyleHint || 'Animation 3D style @dramafruit / Pixar ultra-expressive, corps humains adultes proportionnés 1:1, cadrage vertical 9:16'}
-Durée cible OBLIGATOIRE (> 60 s pour monétisation TikTok) : 15 à 19 plans rythmés de 3.0 à 6.0 secondes (~64 à 72 secondes au montage, 135 à 175 mots parlés).${formulaBlock}${sequelBlock}
+    return `Titre / Concept de départ : ${req.decisionSheet?.selected_title || req.title || 'Court-métrage 3D viral'}${req.episodeNumber && req.episodeNumber > 1 ? ` (Partie ${req.episodeNumber})` : ''}
+Style visuel souhaité : ${req.visualStyleHint || 'Animation 3D expressive 9:16'}
+Durée cible OBLIGATOIRE (> 60 s pour monétisation TikTok) : 12 à 16 plans de 4.0 à 6.0 secondes (somme 63 à 72 secondes, jamais > 6.0 s par plan).${nicheBlock}${formulaBlock}${twistBlock}${mechanicBlock}${partOneBlock}${sequelBlock}${sheetBlock}
 Règles critiques de découpage :
-- Varie les durées (3 à 6 s) et le cadrage shot_type : "MCU_SPEAKER" (champ/contre-champ sur celui qui parle), "TWO_SHOT" (confrontation à 2), "ACTION_INSERT" (1 à 2 gros plans de 3 s sur un geste clé : ticket déchiré, bague rendue, compteur).
-- 1 SEUL locuteur par plan (5 à 12 mots naturels, <= 2.4 mots/s), ou 2 répliques éclair <= 10 mots. JAMAIS 3 locuteurs dans le même plan !
+- Cadrages "shot_type" alternés à chaque plan ("MCU_SPEAKER", "TWO_SHOT", "ACTION_INSERT", max 2 inserts).
+- 1 SEUL locuteur par plan (6 à 12 mots, <= 2.2 mots/s).
 - VÉRIFICATION STRICTE DU SPEAKER : "speaker" est TOUJOURS celui qui dit "je/mon", JAMAIS la personne interpellée !
-- Utilise transition_out="FADE_BLACK" lors d'une opération, d'un saut dans le temps ("Une semaine plus tard") ou d'un changement majeur d'acte ; sinon "CUT".
-- Utilise character_state_override_en dès qu'un personnage change de tenue/état (ex: blouse d'hôpital + bandages, perte de cape, changement de compteur LED sur le front).
+- Utilise "transition_out": "FADE_BLACK" uniquement pour une ellipse réelle, sinon "CUT".
+- Répète "character_state_override_en" sur TOUS les plans suivants dès qu'un état physique/tenue change.
 
 Inspiration / histoire source (à adapter en épisode complet, logique et captivant) :
 """
@@ -256,28 +350,30 @@ ${req.sourceContent}
 
 Retourne STRICTEMENT un objet JSON au format exact :
 {
-  "title_fr": "...",
+  "title_fr": "2 à 5 mots nommant le tort",
   "full_voiceover_fr": "...",
-  "word_count": 155,
+  "word_count": 145,
   "bgm_mood": "DRAMATIC_PIANO",
-  "signature_prop_en": "Optional recurring prop in English",
+  "signature_prop_en": "Physical object planted before scene 3",
   "ending_cta_fr": "Abonne-toi pour la partie ${(req.episodeNumber || 1) + 1}",
+  "publish_caption_fr": "Une phrase courte sans révéler la fin.",
+  "publish_hashtags": ["#histoiredefruits", "#storytimefr", "#pourtoi"],
   "visual_bible_en": {
-    "art_style": "Pixar/Disney 3D stylized animation, proportional adult human bodies, expressive material/fruit heads",
-    "color_palette": "Rich cinematic colors adapting naturally to each scene's mood",
-    "lighting": "Volumetric 3D global illumination adapting naturally to each scene's time-of-day and weather",
-    "character_sheet": "Summary of main cast and their exact signature outfits & colors",
-    "environment_rules": "Authentic French urban/story locations with strict 1:1 realistic human-proportioned scale"
+    "art_style": "3D animated cinema",
+    "color_palette": "Rich cinematic palette",
+    "lighting": "Natural warm volumetric light",
+    "character_sheet": "3 distinct characters max",
+    "environment_rules": "${req.decisionSheet?.single_location_en || 'Single consistent French location'}"
   },
   "cast_plan": [
     {
-      "name": "NomSignatureDuProtagoniste",
-      "role": "Protagoniste",
-      "archetype": "Héroïne / Héros expressif",
+      "name": "NomSignature",
+      "role": "Celui qui encaisse",
+      "archetype": "Protagoniste expressif",
       "visual_description_en": "...",
-      "portrait_prompt_en": "Vertical 9:16 3D character reference portrait of ..., three-quarter view with 15-20% headroom above head/crown, neutral studio backdrop, no text",
+      "portrait_prompt_en": "...",
       "consistency_tokens_en": "...",
-      "vocal_profile_en": "Warm emotional 24yo French female soprano voice, expressive delivery",
+      "vocal_profile_en": "Warm emotional 22yo French female soprano, clear articulation",
       "voice_id": "fr-FR-EloiseNeural",
       "is_primary": true
     }
@@ -287,18 +383,18 @@ Retourne STRICTEMENT un objet JSON au format exact :
       "index": 1,
       "beat": "HOOK",
       "shot_type": "TWO_SHOT",
-      "narration_fr": "Réplique exacte prononcée à la 1re personne par le speaker...",
-      "estimated_duration": 4.0,
-      "characters_in_scene": ["NomSignatureDuProtagoniste"],
+      "narration_fr": "Réplique d'accroche...",
+      "estimated_duration": 4.5,
+      "characters_in_scene": ["NomSignature"],
       "dialogues": [
-        { "speaker": "NomSignatureDuProtagoniste", "line_fr": "Réplique exacte prononcée à la 1re personne par le speaker...", "emotion": "heartbroken tearful" }
+        { "speaker": "NomSignature", "line_fr": "Réplique d'accroche...", "emotion": "shocked" }
       ],
-      "sfx_en": "Subtle dramatic swell, bustling Parisian street ambience",
+      "sfx_en": "Quiet street ambience, door creak",
       "character_state_override_en": "",
       "transition_out": "CUT",
       "continue_from_previous": false,
-      "image_prompt_en": "Vertical 9:16 eye-level medium shot with 15% headroom above head: <NomSignatureDuProtagoniste> (...) wearing (...) in front of French cafe...",
-      "motion_prompt_en": "Slow subtle push-in keeping the character's full head and expressive face centered in frame as they speak emotionally, no camera cuts"
+      "image_prompt_en": "Eye-level two-shot, Character A standing in front of Character B, already mid-gesture holding prop, exact single location...",
+      "motion_prompt_en": "Slow subtle push-in, speaker talks emotionally while other listens with mouth closed, faces fully in frame"
     }
   ]
 }`;
@@ -432,29 +528,20 @@ Format JSON strict :
         : stylePreset.artDirectionEn;
 
     const backdropRule = req.scenicBackdrop
-      ? 'Place all 3 to 5 characters standing side-by-side full-body in an epic wide cinematic lineup set directly inside their rich thematic world background (like a movie ensemble cast poster), vertical 9:16, no text.'
-      : `Place all 3 to 5 characters in full-body front view with equal/clear proportions on a ${stylePreset.sheetBackgroundEn}, organized cleanly in 1 or 2 rows, no text, so every character is effortlessly reusable as a reference.`;
+      ? 'Place all 3 characters standing side-by-side full-body in an epic wide cinematic lineup set inside their rich thematic world background (like a movie poster), vertical 9:16, zero text.'
+      : `Place all 3 characters in full-body front view with equal scale on a ${stylePreset.sheetBackgroundEn}, zero text, no labels.`;
 
     const isSheetFruitStyle = Boolean(req.characterStyleId?.startsWith('FRUITS_'));
     const sheetFruitRuleEn = isSheetFruitStyle
-      ? '\n- CRITICAL FRUIT ANATOMY: Every single character MUST have unmistakable non-human organic fruit skin/rind/seeds/leafy crown across their entire face and head (NEVER smooth human peach/apricot skin under a closed helmet — keep any headwear open-faced or crown-shaped so their fruit head and textured fruit skin are 100% obvious).'
+      ? '\nCRITICAL FRUIT ANATOMY: Unmistakable non-human organic fruit skin/rind/seeds/leafy crown across the entire head and face (never smooth peach human skin under closed helmets).'
       : '';
 
-    const systemPrompt = `You are a Master Character Sheet Prompt Engineer for vertical 9:16 animated & cinematic videos.
-Generate ONE single clean 100% English image-generation prompt for a vertical 9:16 character reference sheet of 3 to 5 characters from the story, strictly embodying this chosen visual style:
+    const systemPrompt = `${DEFAULT_CHARACTER_SHEET_SYSTEM_PROMPT}
 
 CHOSEN VISUAL STYLE (${stylePreset.id}):
 ${activeArtDirection}
-
-MANDATORY ENGLISH PROMPT RULES:
-- Write 100% in natural English ONLY (translate any French story details into English; NEVER output any French words or sentences).
-- ${backdropRule}
-- Frame all characters full-body from head to toe with generous breathing room: 15-20% empty headroom above heads/crowns, 10% floor margin below boots/feet, and 8% side margins on left and right edges so no arms, hats, or ankles are ever cropped.${sheetFruitRuleEn}
-- Describe each character cleanly by position from left to right (e.g. "On the far left, Clara: ... In the center, Victor: ... On the far right, Maxime: ..."). Do NOT write "(1)", "(2)", "#1", or any numbers/labels so the image model never renders numbered badges or text!
-- Adapt each character's role and social status from the script into authentic attire of the chosen universe (e.g. in underwater Atlantis or medieval fantasy, translate modern terrestrial clothes like flour aprons or tweed vests into matching world-authentic attire; give each character a distinct non-duplicated accessory).
-- Use ONLY plain ASCII letters in character names (no French accents: Cedric, Maitre Glacon, Lea, etc.).
-- End with: "Same characters and exact outfits must be reusable across all scenes, full-body head-to-toe framing with 15% headroom and side margins, clear distinct silhouettes, sharp expressive faces, strictly no text, no numbers, no labels, no watermark."
-Return STRICTLY valid JSON: { "prompt": "...", "character_names": ["Name1", "Name2", ...] }.`;
+- ${backdropRule}${sheetFruitRuleEn}
+- Write 100% in natural English ONLY (ASCII letters only, strip French accents).`;
 
     const userPrompt = `Story Title: ${req.title}
 Expected characters from scenes: ${req.expectedCharacterNames?.join(', ') || 'Infer 3 to 5 key characters from the script'}

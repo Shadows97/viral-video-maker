@@ -4,9 +4,11 @@ import {
   CharacterSheetModeEnum,
   CharacterStyleIdEnum,
   countFrenchWords,
+  DecisionSheetSchema,
   DialogueLine,
   getCharacterStylePreset,
   isStageUnlocked,
+  NicheIdEnum,
   PipelineRoutingConfigSchema,
   PipelineStage,
   PipelineStageEnum,
@@ -17,6 +19,7 @@ import {
   ResilientShotTypeSchema,
   STAGE_ORDER,
   SubtitleStyleSchema,
+  VideoResolutionEnum,
   ViralFormulaEnum,
 } from '@virale/shared';
 import { PrismaService } from '../prisma/prisma.service';
@@ -97,6 +100,12 @@ export class ProjectsService {
     projectFormat?: string;
     audioMode?: string;
     viralFormula?: string;
+    userTwist?: string;
+    keptMechanic?: string;
+    nicheId?: string;
+    isPartOneCliffhanger?: boolean;
+    videoResolution?: string;
+    trimSilences?: boolean;
     bgmMood?: string;
     characterStyleId?: string;
     customStylePrompt?: string;
@@ -125,6 +134,12 @@ export class ProjectsService {
     const viralFormula = ViralFormulaEnum.safeParse(body.viralFormula).success
       ? body.viralFormula!
       : 'CLASSIC_DRAMA';
+    const nicheId = NicheIdEnum.safeParse(body.nicheId).success
+      ? body.nicheId!
+      : 'FRUITS_DRAMA';
+    const videoResolution = VideoResolutionEnum.safeParse(body.videoResolution).success
+      ? body.videoResolution!
+      : '720p';
     const bgmMood = BgmMoodEnum.safeParse(body.bgmMood).success
       ? body.bgmMood!
       : 'DRAMATIC_PIANO';
@@ -159,6 +174,12 @@ export class ProjectsService {
         projectFormat,
         audioMode,
         viralFormula,
+        userTwist: body.userTwist?.trim() || null,
+        keptMechanic: body.keptMechanic?.trim() || null,
+        nicheId,
+        isPartOneCliffhanger: Boolean(body.isPartOneCliffhanger),
+        videoResolution,
+        trimSilences: body.trimSilences ?? true,
         bgmMood,
         qaEnabled: body.qaEnabled ?? true,
         qaMaxAutoRetries:
@@ -201,6 +222,14 @@ export class ProjectsService {
       projectFormat?: string;
       audioMode?: string;
       viralFormula?: string;
+      userTwist?: string | null;
+      keptMechanic?: string | null;
+      nicheId?: string;
+      isPartOneCliffhanger?: boolean;
+      decisionSheet?: unknown;
+      decisionApproved?: boolean;
+      videoResolution?: string;
+      trimSilences?: boolean;
       bgmMood?: string;
       qaEnabled?: boolean;
       qaMaxAutoRetries?: number;
@@ -233,6 +262,32 @@ export class ProjectsService {
     }
     if (body.viralFormula && ViralFormulaEnum.safeParse(body.viralFormula).success) {
       data.viralFormula = body.viralFormula;
+    }
+    if (body.userTwist !== undefined) {
+      data.userTwist = body.userTwist?.trim() || null;
+    }
+    if (body.keptMechanic !== undefined) {
+      data.keptMechanic = body.keptMechanic?.trim() || null;
+    }
+    if (body.nicheId && NicheIdEnum.safeParse(body.nicheId).success) {
+      data.nicheId = body.nicheId;
+    }
+    if (typeof body.isPartOneCliffhanger === 'boolean') {
+      data.isPartOneCliffhanger = body.isPartOneCliffhanger;
+    }
+    if (body.decisionSheet !== undefined) {
+      data.decisionSheet = body.decisionSheet
+        ? DecisionSheetSchema.parse(body.decisionSheet)
+        : null;
+    }
+    if (typeof body.decisionApproved === 'boolean') {
+      data.decisionApproved = body.decisionApproved;
+    }
+    if (body.videoResolution && VideoResolutionEnum.safeParse(body.videoResolution).success) {
+      data.videoResolution = body.videoResolution;
+    }
+    if (typeof body.trimSilences === 'boolean') {
+      data.trimSilences = body.trimSilences;
     }
     if (body.bgmMood && BgmMoodEnum.safeParse(body.bgmMood).success) {
       data.bgmMood = body.bgmMood;
@@ -413,7 +468,34 @@ export class ProjectsService {
     return this.getProject(id);
   }
 
-  // --- Étape 2 : Script & Storyboard ---
+  // --- Étape 2 : Fiche de décision & Scénario ---
+  async triggerGenerateDecisionSheet(id: string) {
+    const project = await this.getProject(id);
+    assertStageUnlocked('SCRIPT', project.validatedStages);
+
+    await this.prisma.project.update({
+      where: { id },
+      data: {
+        status: 'SCRIPTING',
+        currentStage: 'SCRIPT',
+        progressPct: 10,
+        errorMessage: null,
+      },
+    });
+
+    await this.queue.enqueue(QUEUE_NAMES.SCRIPT, 'generate-decision-sheet', { projectId: id });
+    await this.queue.publishProjectEvent({
+      projectId: id,
+      type: 'PROGRESS',
+      stage: 'SCRIPT',
+      status: 'SCRIPTING',
+      progressPct: 10,
+      message: 'Préparation de la fiche de l’histoire (validation rapide avant découpage)...',
+    });
+
+    return { queued: true, stage: 'SCRIPT' };
+  }
+
   async triggerGenerateScript(id: string) {
     const project = await this.getProject(id);
     assertStageUnlocked('SCRIPT', project.validatedStages);
@@ -771,6 +853,12 @@ export class ProjectsService {
           projectFormat: parent.projectFormat,
           audioMode: parent.audioMode,
           viralFormula: parent.viralFormula,
+          userTwist: parent.userTwist,
+          keptMechanic: parent.keptMechanic,
+          nicheId: parent.nicheId,
+          isPartOneCliffhanger: false,
+          videoResolution: parent.videoResolution,
+          trimSilences: parent.trimSilences,
           bgmMood: parent.bgmMood,
           qaEnabled: parent.qaEnabled,
           qaMaxAutoRetries: parent.qaMaxAutoRetries,

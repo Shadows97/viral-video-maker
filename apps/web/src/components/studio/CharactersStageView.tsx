@@ -291,9 +291,9 @@ export function CharactersStageView({
 
   function renderVoiceOptgroups() {
     const groups: Array<{ provider: string; label: string }> = [
-      { provider: 'edge-tts', label: 'Edge-TTS (Gratuit FR)' },
-      { provider: 'google', label: 'Google Gemini TTS (Émotionnel · Clé Google)' },
-      { provider: 'elevenlabs', label: 'ElevenLabs (Ultra-réaliste · Clé ElevenLabs)' },
+      { provider: 'edge-tts', label: 'Voix gratuites (automatique)' },
+      { provider: 'google', label: 'Voix expressives (Google · clé requise)' },
+      { provider: 'elevenlabs', label: 'Voix cinéma (ElevenLabs · clé requise)' },
     ];
     return groups.map((g) => (
       <optgroup key={g.provider} label={g.label}>
@@ -376,10 +376,10 @@ export function CharactersStageView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-white">
-              Étape 3 — Casting &amp; Direction Artistique des Personnages
+              Étape 3 — Personnages &amp; Voix
             </h2>
             <p className="text-sm text-zinc-400">
-              Choisissez librement votre <strong>Format</strong> (Planche unique ou Portraits individuels) et votre <strong>Style de personnages</strong> (ou écrivez votre propre style libre).
+              Créez une image modèle avec tous vos personnages (pour qu’ils gardent toujours le même visage), ou un portrait par personnage.
             </p>
           </div>
           <button
@@ -389,13 +389,13 @@ export function CharactersStageView({
             className="inline-flex items-center gap-1.5 rounded-xl border border-studio-border bg-studio-card px-3.5 py-2 text-xs font-medium text-zinc-300 hover:border-zinc-500 hover:text-white"
           >
             <SkipForward className="h-4 w-4" />
-            Sans personnage récurrent
+            Aucun personnage récurrent
           </button>
         </div>
 
         <div>
           <div className="mb-2 text-xs font-bold uppercase tracking-wider text-zinc-400">
-            1. Format de génération
+            1. Comment créer vos personnages ?
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <button
@@ -410,13 +410,13 @@ export function CharactersStageView({
               <Layers className="mt-0.5 h-5 w-5 shrink-0 text-fuchsia-400" />
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-white">
-                  <span>Planche Personnages Unifiée</span>
+                  <span>Image modèle de tous les personnages (Recommandé)</span>
                   <span className="shrink-0 whitespace-nowrap rounded-full bg-fuchsia-500/25 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200">
                     1 image · $0.04
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-zinc-400">
-                  Tous les personnages (3 à 5) sur une seule planche 9:16 aux proportions homogènes, réutilisée en référence &lt;IMAGE_0&gt; sur toutes les scènes.
+                  Tous vos personnages sur une seule image modèle, utilisée sur toutes les scènes pour garder exactement les mêmes visages et vêtements.
                 </p>
               </div>
             </button>
@@ -676,7 +676,7 @@ export function CharactersStageView({
             {isAnimatedShort && project.characters.length > 0 && (
               <div className="border-t border-studio-border pt-4">
                 <div className="mb-2 text-xs font-bold text-zinc-300">
-                  Voix &amp; Timbres assignés (Gemini TTS, ElevenLabs, Edge-TTS ou extrait MP3/WAV)
+                  Voix des personnages (gratuites, Google ou cinéma — avec écoute directe)
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   {project.characters.map((char) => (
@@ -745,10 +745,10 @@ export function CharactersStageView({
           {/* 9:16 Sheet Preview */}
           <div className="flex flex-col items-center rounded-2xl border border-studio-border bg-studio-panel p-4">
             <div className="mb-2 flex w-full items-center justify-between text-xs">
-              <span className="font-bold text-white">Aperçu Planche 9:16</span>
+              <span className="font-bold text-white">Aperçu image modèle</span>
               {project.characterSheetImageKey && (
                 <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                  Référence &lt;IMAGE_0&gt;
+                  Image modèle prête
                 </span>
               )}
             </div>

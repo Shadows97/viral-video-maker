@@ -56,39 +56,181 @@ export const VIRAL_FORMULA_PRESETS: ViralFormulaPreset[] = [
     id: 'CLASSIC_DRAMA',
     name: 'Drame / Karma & Rédemption',
     badge: 'Classique',
-    description: 'Humiliation initiale, acte de bonté inattendu, retournement de statut et revanche morale.',
+    description: 'Humiliation initiale, acte de bonté concret, retournement par objet/geste déjà montré et question finale.',
     recommendedStyleId: 'FRUITS_PIXAR_CUTE',
     scriptDirectiveFr:
-      'Mécanique Drame & Karma : le plan 1 est une humiliation visible. Un geste sincère est montré, pas raconté. Le retournement vient de ce geste, pas d’un pouvoir. La dernière réplique est une question, pas le résumé de la morale.',
+      'Drame. Le plan 1 est une humiliation visible. Un geste sincère est montré, pas raconté. Le retournement vient de ce geste. La dernière réplique est une question, pas la morale.',
   },
   {
     id: 'FOREHEAD_COUNTER',
     name: 'Compteur Social LED sur le Front',
     badge: 'Ultra-Viral',
-    description: 'Chaque personnage affiche un compteur numérique LED sur le front (fortune en €, mots restants, loyauté) avec révélation choc.',
+    description: 'Badge LED noir et chiffres dorés sur le front (fortune €, score) dont la valeur bascule au retournement.',
     recommendedStyleId: 'FRUITS_SOCIAL_COUNTER',
     scriptDirectiveFr:
-      'Mécanique Compteur Frontal : chaque personnage a sur le front un petit badge LED noir à chiffres dorés (ex: "17", "12", puis "67000000"). Cite la valeur exacte dans chaque image_prompt_en. Quand elle change, répète la nouvelle valeur dans character_state_override_en de tous les plans suivants. Ces chiffres sont les seuls glyphes autorisés. Le saut de valeur est le retournement, préparé par un geste déjà vu.',
+      'Compteur. Badge LED noir, chiffres dorés, valeur citée dans chaque image. Quand elle change, la nouvelle valeur est répétée sur tous les plans suivants. Ces chiffres sont les seuls glyphes. Le saut de valeur est le retournement, préparé par un geste déjà vu.',
   },
   {
     id: 'COMPLEX_TRANSFORMATION',
     name: 'Complexe Physique, Opération & Partie 2',
     badge: 'Série Partie 1/2',
-    description: 'Un héros moqué pour une particularité physique consulte un spécialiste — réveil sous bandages au cliffhanger (« Partie 2 »).',
+    description: 'Trait moqué dès le plan 1, deux rejets concrets, opération en fondu au noir, réveil sous bandages en Partie 1.',
     recommendedStyleId: 'CRYSTAL_GEMS_3D',
     scriptDirectiveFr:
-      'Mécanique Complexe & Transformation : le trait moqué est visible dès le plan 1. Deux rejets concrets, pas une liste. L’opération est un FADE_BLACK. Au réveil, character_state_override_en décrit les bandages et reste sur tous les plans suivants. La partie 1 s’arrête avant de les retirer, sur une question. Les larmes seulement là.',
+      'Transformation. Le trait moqué est visible dès le plan 1. Deux rejets concrets. L’opération est un fondu au noir (FADE_BLACK). Les bandages restent décrits sur tous les plans d’après. La partie 1 s’arrête avant de les retirer, sur une question. Les larmes seulement là.',
   },
   {
     id: 'ENCHANTED_ROYAL_TEST',
     name: 'Conte Royal & Objet Enchanté',
     badge: 'Conte Épique',
-    description: 'Un objet magique (anneau, couronne, épée) rejette le prétendant arrogant et choisit l’humble artisan au cœur pur.',
+    description: 'Un artefact merveilleux rejette l’arrogant et choisit l’humble artisan après avoir été montré tôt.',
     recommendedStyleId: 'ELEMENTAL_ROYAL_3D',
     scriptDirectiveFr:
-      'Mécanique Conte & Élu Pur : un prétendant royal arrogant et corrompu tente de s’emparer d’un artefact enchanté (qui le rejette de façon comique/spectaculaire), tandis que l’humble travailleur désintéressé est choisi par la magie.',
+      'Conte. L’artefact est le seul prodige. On le voit rejeter l’arrogant avant de choisir l’autre. Il est montré avant de servir.',
   },
 ];
+
+export const NicheIdEnum = z.enum([
+  'FRUITS_DRAMA',
+  'CATS_DRAMA',
+  'ANIMALS_DRAMA',
+  'BABIES_3D',
+  'CREATURES_ORIGINAL',
+  'SWEETS_FOOD',
+  'HUMAN_AVATAR',
+  'CARTOON_2D',
+  'SURVIVAL_STORY',
+  'CONSTRUCTION_TIME',
+  'ORIGINAL_GAME',
+  'CUSTOM_NICHE',
+]);
+
+export type NicheId = z.infer<typeof NicheIdEnum>;
+
+export interface NichePreset {
+  id: NicheId;
+  labelFr: string;
+  badge: string;
+  shortDescFr: string;
+  defaultStyleId: CharacterStyleId;
+  promptInjectionFr: string;
+  safetyGuardEn: string;
+}
+
+export const NICHE_PRESETS: NichePreset[] = [
+  {
+    id: 'FRUITS_DRAMA',
+    labelFr: 'Histoires de Fruits',
+    badge: 'Top Viral',
+    shortDescFr: 'Fruits et légumes expressifs aux corps humains 3D — le format le plus rentable.',
+    defaultStyleId: 'FRUITS_PIXAR_CUTE',
+    promptInjectionFr: 'Univers de fruits et légumes anthropomorphes très reconnaissables (peau organique texturée, feuille/tige visible).',
+    safetyGuardEn: 'Original invented fruit characters only. Zero real people, zero brand logos, zero copyrighted mascots.',
+  },
+  {
+    id: 'CATS_DRAMA',
+    labelFr: 'Chats & Félins',
+    badge: 'Émotion',
+    shortDescFr: 'Drames familiaux et sauvetages avec des chats aux robes et marques bien distinctes.',
+    defaultStyleId: 'PIXAR_HUMANS_3D',
+    promptInjectionFr: 'Personnages chats 3D expressifs habillés avec soin, pelages très distincts, posture bipède ou réaliste constante.',
+    safetyGuardEn: 'Invented animated cats only. No real person likeness, no trademarked cartoon cats.',
+  },
+  {
+    id: 'ANIMALS_DRAMA',
+    labelFr: 'Animaux',
+    badge: 'Famille',
+    shortDescFr: 'Récits touchants avec chiens, loups, renards ou espèces de la forêt.',
+    defaultStyleId: 'PIXAR_HUMANS_3D',
+    promptInjectionFr: 'Personnages animaux expressifs 3D, parent et enfant de la même espèce, vêtements ou accessoires nets.',
+    safetyGuardEn: 'Original animated animal characters only. No copyrighted Disney/Pixar character designs.',
+  },
+  {
+    id: 'BABIES_3D',
+    labelFr: 'Bébés & Enfants 3D',
+    badge: 'Tendresse',
+    shortDescFr: 'Contes stylisés 3D avec tout-petits fictifs (style 100 % animation, jamais réaliste).',
+    defaultStyleId: 'PIXAR_HUMANS_3D',
+    promptInjectionFr: 'Personnages stylisés 3D façon dessin animé évident (jamais photoréaliste), grands yeux expressifs, décors chaleureux.',
+    safetyGuardEn: 'CRITICAL: Strictly stylized non-photorealistic 3D animation. NEVER depict any real child or real person likeness.',
+  },
+  {
+    id: 'CREATURES_ORIGINAL',
+    labelFr: 'Créatures & Monstres',
+    badge: 'Original',
+    shortDescFr: 'Créatures originales (cristaux, éléments, monstres doux) 100 % inventées.',
+    defaultStyleId: 'CRYSTAL_GEMS_3D',
+    promptInjectionFr: 'Créatures 100 % originales aux silhouettes et matières inédites, facilement identifiables en miniature.',
+    safetyGuardEn: '100% original invented creatures. Zero Pokemon, zero Brainrot/trademarked mascots.',
+  },
+  {
+    id: 'SWEETS_FOOD',
+    labelFr: 'Gourmandises & Objets',
+    badge: 'Croquant',
+    shortDescFr: 'Pâtisseries, macarons, croissants ou tasses vivantes dans une boulangerie.',
+    defaultStyleId: 'FRUITS_PIXAR_CUTE',
+    promptInjectionFr: 'Pâtisseries ou aliments vivants 3D appétissants avec visages très expressifs et bras/jambes proportionnés.',
+    safetyGuardEn: 'Original animated food characters. No brand logos, no branded wrappers or labels.',
+  },
+  {
+    id: 'HUMAN_AVATAR',
+    labelFr: 'Avatars Humains 3D',
+    badge: 'Moderne',
+    shortDescFr: 'Personnages humains stylisés 3D (jamais de vraie personnalité existante).',
+    defaultStyleId: 'PIXAR_HUMANS_3D',
+    promptInjectionFr: 'Humains 3D stylisés originaux aux visages distincts et tenues contemporaines nettes.',
+    safetyGuardEn: 'Strictly fictional 3D stylized humans. Never depict real celebrities, influencers, or living individuals.',
+  },
+  {
+    id: 'CARTOON_2D',
+    labelFr: 'Dessin Animé / Anime',
+    badge: '2D Cinéma',
+    shortDescFr: 'Récits stylisés 2D façon film d’animation ou anime dramatique.',
+    defaultStyleId: 'ANIME_CINEMATIC',
+    promptInjectionFr: 'Animation 2D/anime à fort contraste dramatique, silhouettes claires, aucun texte dessiné.',
+    safetyGuardEn: 'Original anime characters only. Zero Naruto/Ghibli/Disney copyrighted characters.',
+  },
+  {
+    id: 'SURVIVAL_STORY',
+    labelFr: 'Survie & Sauvetage',
+    badge: 'Tension',
+    shortDescFr: 'Froid extrême, tempête, abri à réparer : un geste concret sauve l’essentiel.',
+    defaultStyleId: 'CINEMATIC_REALISM',
+    promptInjectionFr: 'Récit de survie concret avec objets visibles (corde, feu, abri, clef), enjeu vital immédiat dès la scène 1.',
+    safetyGuardEn: 'Fictional invented characters only. No real person likeness or real brand logos.',
+  },
+  {
+    id: 'CONSTRUCTION_TIME',
+    labelFr: 'Construction & Avant/Après',
+    badge: 'Visuel',
+    shortDescFr: 'Transformation concrète d’un lieu ou d’un atelier rejeté qui devient une merveille.',
+    defaultStyleId: 'FRUITS_STEAMPUNK_SKY',
+    promptInjectionFr: 'Progression visuelle étape par étape d’une construction ou réparation concrète avec outils et matériaux visibles.',
+    safetyGuardEn: 'Invented characters and original workshop/tools without trademarked brand logos.',
+  },
+  {
+    id: 'ORIGINAL_GAME',
+    labelFr: 'Univers Jeu Vidéo Inventé',
+    badge: 'Gaming 3D',
+    shortDescFr: 'Héros de quête originaux sans jamais copier un vrai jeu protégé.',
+    defaultStyleId: 'FRUITS_DARK_FANTASY',
+    promptInjectionFr: 'Univers de jeu vidéo original inventé (armure, artefact, niveau) avec personnages 100 % inédits.',
+    safetyGuardEn: '100% original invented game world. NEVER copy Mario, Minecraft, GTA, Roblox, or copyrighted game characters.',
+  },
+  {
+    id: 'CUSTOM_NICHE',
+    labelFr: 'Autre thème (libre)',
+    badge: 'Sur mesure',
+    shortDescFr: 'Décrivez librement votre univers en une phrase dans « Ma touche personnelle ».',
+    defaultStyleId: 'CUSTOM_STYLE',
+    promptInjectionFr: 'Suivre librement la niche décrite par l’utilisateur tout en gardant un seul lieu et des personnages lisibles.',
+    safetyGuardEn: 'Original fictional characters only. No real people without consent, no brand logos, no copyrighted IP.',
+  },
+];
+
+export function getNichePreset(id?: string | null): NichePreset {
+  return NICHE_PRESETS.find((n) => n.id === id) || NICHE_PRESETS[0];
+}
 
 export const CHARACTER_STYLE_PRESETS: CharacterStylePreset[] = [
   {

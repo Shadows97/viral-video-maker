@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   CheckCircle2,
+  Copy,
   Download,
   Film,
   Image as ImageIcon,
@@ -27,6 +28,13 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
   const [busyRender, setBusyRender] = useState(false);
   const [busyThumb, setBusyThumb] = useState(false);
   const [busySequel, setBusySequel] = useState(false);
+  const [copiedCaption, setCopiedCaption] = useState(false);
+  const [checklist, setChecklist] = useState({
+    muteCheck: false,
+    originalCheck: false,
+    aiLabelCheck: false,
+    safetyCheck: false,
+  });
   const [error, setError] = useState<string | null>(null);
   const [endingCta, setEndingCta] = useState(project.endingCtaText || '');
   const [scene1Title, setScene1Title] = useState(project.title);
@@ -40,6 +48,30 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
   const generatingThumbs = project.thumbnails.some((t) => t.status === 'GENERATING');
   const selectedThumb = project.thumbnails.find((t) => t.isSelected) || project.thumbnails[0];
   const activeWordsPerGroup = project.subtitleStyle?.wordsPerGroup ?? DEFAULT_SUBTITLE_STYLE.wordsPerGroup;
+  const durationOver60s = Boolean(project.finalDurationMs && project.finalDurationMs >= 60_000);
+
+  async function handleToggleTrimSilences(trimSilences: boolean) {
+    await apiFetch(`/projects/${project.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ trimSilences }),
+    });
+    await onRefresh();
+  }
+
+  async function handleCopyCaptionAndTags() {
+    const caption =
+      project.publishCaptionFr?.trim() ||
+      `${project.isPartOneCliffhanger || (project.episodeNumber ?? 1) > 1 ? `Partie ${project.episodeNumber ?? 1} · ` : ''}${project.title}`;
+    const tags = (project.publishHashtags && project.publishHashtags.length > 0
+      ? project.publishHashtags
+      : ['#histoiredefruits', '#storytimefr', '#pourtoi']
+    )
+      .map((t) => (t.startsWith('#') ? t : `#${t}`))
+      .join(' ');
+    await navigator.clipboard.writeText(`${caption}\n\n${tags}`);
+    setCopiedCaption(true);
+    setTimeout(() => setCopiedCaption(false), 2500);
+  }
 
   async function handleSelectMusic(musicAssetId: string) {
     await apiFetch(`/projects/${project.id}`, {
@@ -193,9 +225,9 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
         <div className="flex flex-col gap-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-lg font-bold text-white">Montage Final MP4 (1080×1920)</h2>
+              <h2 className="text-lg font-bold text-white">Étape 6 — Création de votre vidéo finale</h2>
               <p className="text-xs text-zinc-400">
-                Voix off Edge-TTS synchronisée, sous-titres dynamiques style TikTok, audio ducking -18 dB.
+                Format vertical TikTok / Reels / Shorts, sous-titres synchronisés et musique discrète sous les voix.
               </p>
             </div>
             <Film className="h-5 w-5 text-violet-400" />
@@ -204,27 +236,27 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
-                <span className="mb-1 block text-xs font-medium text-zinc-400">Mode Audio Final</span>
+                <span className="mb-1 block text-xs font-medium text-zinc-400">Voix de la vidéo</span>
                 <select
                   value={project.audioMode || 'SINGLE_TTS'}
                   onChange={(e) => handleUpdateAudioMode(e.target.value)}
                   className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
                 >
-                  <option value="NATIVE_VIDEO">Audio Natif Lip-Sync + SFX (Grok 1.5)</option>
+                  <option value="NATIVE_VIDEO">Voix directe des clips (Recommandé · synchro naturelle)</option>
                   <option value="HYBRID_LIPSYNC_TTS">
-                    Hybrid Lip-Sync + Voix Fixes (Gemini / ElevenLabs / Edge)
+                    Voix fixes synchronisées (Google / Gratuite)
                   </option>
                   <option value="NATIVE_LIPSYNC_STS">
-                    Native Lip-Sync + ElevenLabs STS 1:1 (Timbre verrouillé)
+                    Voix de studio (timbre verrouillé ElevenLabs)
                   </option>
-                  <option value="MULTI_VOICE_TTS">Multi-Voix par Personnage (Gemini / ElevenLabs / Edge)</option>
-                  <option value="SINGLE_TTS">Voix Off Unique narrative</option>
+                  <option value="MULTI_VOICE_TTS">Plusieurs voix (une par personnage)</option>
+                  <option value="SINGLE_TTS">Une seule voix off qui raconte</option>
                 </select>
               </label>
 
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-zinc-400">
-                  Musique de fond (Upload ou BGM auto)
+                  Musique de fond (très discrète)
                 </span>
                 <div className="flex gap-2">
                   <select
@@ -232,7 +264,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                     onChange={(e) => handleSelectMusic(e.target.value)}
                     className="min-w-0 flex-1 rounded-lg border border-studio-border bg-studio-bg px-2.5 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
                   >
-                    <option value="">BGM émotionnelle auto</option>
+                    <option value="">Musique automatique selon l’émotion</option>
                     {musicAssets.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name}
@@ -245,11 +277,11 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                       onChange={(e) => handleUpdateBgmMood(e.target.value as BgmMood)}
                       className="rounded-lg border border-studio-border bg-studio-bg px-2 py-2 text-xs text-violet-200 focus:border-violet-500 focus:outline-none"
                     >
-                      <option value="DRAMATIC_PIANO">Piano Dramatique</option>
-                      <option value="FAIRY_WONDER">Harpe Féerique</option>
+                      <option value="DRAMATIC_PIANO">Piano émouvant</option>
+                      <option value="FAIRY_WONDER">Harpe magique</option>
                       <option value="SUSPENSE_PAD">Suspense / Tension</option>
-                      <option value="LIGHT_PLUCK">Cordes Douces</option>
-                      <option value="NONE">Silence BGM</option>
+                      <option value="LIGHT_PLUCK">Cordes douces</option>
+                      <option value="NONE">Sans musique</option>
                     </select>
                   )}
                 </div>
@@ -257,7 +289,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-bg/60 px-3 py-2 text-xs">
-              <span className="font-medium text-zinc-300">Style de sous-titres TikTok :</span>
+              <span className="font-medium text-zinc-300">Style des sous-titres :</span>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -268,7 +300,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                       : 'border border-studio-border bg-studio-card text-zinc-300 hover:text-white'
                   }`}
                 >
-                  1-Mot Viral (Blanc bas)
+                  Mot par mot (Blanc · TikTok)
                 </button>
                 <button
                   type="button"
@@ -279,21 +311,32 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                       : 'border border-studio-border bg-studio-card text-zinc-300 hover:text-white'
                   }`}
                 >
-                  Karaoké 3-Mots (Jaune)
+                  Par 3 mots (Jaune)
                 </button>
               </div>
             </div>
 
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-studio-border bg-studio-bg/60 px-3 py-2 text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                checked={project.trimSilences ?? true}
+                onChange={(e) => handleToggleTrimSilences(e.target.checked)}
+              />
+              <span>
+                Couper les blancs inutiles entre les phrases (toujours en restant au-dessus d’1 minute)
+              </span>
+            </label>
+
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
               <label className="w-full sm:flex-1">
                 <span className="mb-1 block text-xs font-medium text-zinc-400">
-                  Bandeau CTA fin d’épisode (haut du dernier plan, optionnel)
+                  Question finale affichée à l’écran (pousse les gens à commenter)
                 </span>
                 <input
                   value={endingCta}
                   onChange={(e) => setEndingCta(e.target.value)}
                   onBlur={handleSaveCta}
-                  placeholder="Ex: ABONNE-TOI POUR LA SUITE"
+                  placeholder="Ex: Tu lui pardonnerais, toi ?"
                   className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-fuchsia-500 focus:outline-none"
                 />
               </label>
@@ -309,10 +352,10 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
               >
                 {isRendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                 {isRendering
-                  ? `Montage (${project.progressPct}%)...`
+                  ? `Création en cours (${project.progressPct}%)...`
                   : project.finalVideoKey
-                    ? 'Relancer le montage'
-                    : 'Lancer le montage MP4'}
+                    ? 'Recréer la vidéo'
+                    : 'Créer la vidéo finale'}
               </button>
             </div>
           </div>
@@ -337,10 +380,10 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                   {isRendering ? (
                     <>
                       <Loader2 className="h-8 w-8 animate-spin text-violet-400" />
-                      <span>Assemblage FFmpeg en cours ({project.progressPct}%)...</span>
+                      <span>Création de votre vidéo ({project.progressPct}%)...</span>
                     </>
                   ) : (
-                    <span>Cliquez sur « Lancer le montage MP4 » pour assembler la vidéo finale.</span>
+                    <span>Cliquez sur « Créer la vidéo finale » pour assembler votre épisode.</span>
                   )}
                 </div>
               )}
@@ -350,9 +393,9 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
           {project.finalVideoKey && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-950/25 p-3">
               <div className="text-xs text-emerald-200">
-                <strong>Prêt à publier !</strong>{' '}
+                <strong>Vidéo prête !</strong>{' '}
                 {project.finalDurationMs ? `${(project.finalDurationMs / 1000).toFixed(1)} s · ` : ''}
-                1080×1920 H.264 / AAC
+                Format TikTok sans filigrane
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <a
@@ -360,7 +403,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
                 >
                   <Download className="h-4 w-4" />
-                  Télécharger MP4
+                  Télécharger la vidéo
                 </a>
                 {project.projectFormat === 'ANIMATED_SHORT' && (
                   <button
@@ -385,7 +428,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-fuchsia-500/40 bg-fuchsia-950/20 px-3.5 py-2 text-xs font-semibold text-fuchsia-200 hover:bg-fuchsia-900/30 disabled:opacity-50"
             >
               {busySequel ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-              Créer directement la Partie {(project.episodeNumber ?? 1) + 1} (cloner casting &amp; planche)
+              Préparer déjà la Partie {(project.episodeNumber ?? 1) + 1} (avec les mêmes personnages)
             </button>
           )}
         </div>
@@ -600,25 +643,114 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
         </div>
       </div>
 
-      {/* Cost & JobLog Audit Panel */}
-      <div className="rounded-2xl border border-studio-border bg-studio-panel p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="inline-flex items-center gap-2 text-sm font-bold text-white">
-            <Receipt className="h-4 w-4 text-violet-400" />
-            Journal des Appels & Coût de Production ({project.jobLogs.length} opérations)
-          </h3>
-          <span className="rounded-full bg-violet-600/20 px-3 py-1 text-xs font-bold text-violet-300">
-            Coût total estimé : ${project.estimatedCostUsd.toFixed(4)}
-          </span>
+      {/* Prêt à publier : Description sans spoiler, Hashtags & Checklist 5 points */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-3 rounded-2xl border border-emerald-500/35 bg-emerald-950/10 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-white">
+              Texte prêt à coller sur TikTok / Reels / Shorts
+            </h3>
+            <button
+              type="button"
+              onClick={handleCopyCaptionAndTags}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              {copiedCaption ? 'Copié !' : 'Copier description + hashtags'}
+            </button>
+          </div>
+          <p className="rounded-xl border border-studio-border bg-studio-bg p-3 text-xs text-zinc-200">
+            {project.publishCaptionFr?.trim() ||
+              `${project.isPartOneCliffhanger || (project.episodeNumber ?? 1) > 1 ? `Partie ${project.episodeNumber ?? 1} · ` : ''}${project.title}`}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {(project.publishHashtags && project.publishHashtags.length > 0
+              ? project.publishHashtags
+              : ['#histoiredefruits', '#storytimefr', '#pourtoi']
+            ).map((tag) => (
+              <span
+                key={tag}
+                className="rounded-md bg-studio-bg px-2.5 py-1 text-xs font-medium text-violet-300"
+              >
+                {tag.startsWith('#') ? tag : `#${tag}`}
+              </span>
+            ))}
+          </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="space-y-2.5 rounded-2xl border border-studio-border bg-studio-panel p-5">
+          <h3 className="text-sm font-bold text-white">
+            Vérifications avant de publier (5 réflexes)
+          </h3>
+          <div className="space-y-2 text-xs text-zinc-300">
+            <div className="flex items-center gap-2">
+              <CheckCircle2
+                className={`h-4 w-4 shrink-0 ${durationOver60s ? 'text-emerald-400' : 'text-amber-400'}`}
+              />
+              <span>
+                Durée &gt; 1 minute :{' '}
+                <strong>
+                  {project.finalDurationMs
+                    ? `${(project.finalDurationMs / 1000).toFixed(1)} s ${durationOver60s ? '(OK monétisation)' : '(attention : sous 60 s)'}`
+                    : 'sera vérifiée après création'}
+                </strong>
+              </span>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={checklist.muteCheck}
+                onChange={(e) => setChecklist((c) => ({ ...c, muteCheck: e.target.checked }))}
+              />
+              <span>Test muet : on comprend l’histoire sans le son</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={checklist.originalCheck}
+                onChange={(e) => setChecklist((c) => ({ ...c, originalCheck: e.target.checked }))}
+              />
+              <span>Histoire originale : personnages, lieu et répliques bien à vous</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={checklist.aiLabelCheck}
+                onChange={(e) => setChecklist((c) => ({ ...c, aiLabelCheck: e.target.checked }))}
+              />
+              <span>Penser à cocher « Contenu généré par IA » sur TikTok lors de l’envoi</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={checklist.safetyCheck}
+                onChange={(e) => setChecklist((c) => ({ ...c, safetyCheck: e.target.checked }))}
+              />
+              <span>Aucune vraie personne, aucune marque/logo ni personnage protégé</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Détail technique des coûts (replié) */}
+      <details className="rounded-2xl border border-studio-border bg-studio-panel p-5">
+        <summary className="flex cursor-pointer items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2 text-sm font-bold text-white">
+            <Receipt className="h-4 w-4 text-violet-400" />
+            Détail technique des coûts ({project.jobLogs.length} opérations)
+          </span>
+          <span className="rounded-full bg-violet-600/20 px-3 py-1 text-xs font-bold text-violet-300">
+            Budget utilisé : ${project.estimatedCostUsd.toFixed(4)}
+          </span>
+        </summary>
+
+        <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-studio-border text-zinc-400">
               <tr>
                 <th className="py-2 pr-3">Étape</th>
-                <th className="py-2 pr-3">Provider / Modèle</th>
-                <th className="py-2 pr-3">Statut</th>
+                <th className="py-2 pr-3">Moteur utilisé</th>
+                <th className="py-2 pr-3">Résultat</th>
                 <th className="py-2 pr-3">Durée</th>
                 <th className="py-2 text-right">Coût ($)</th>
               </tr>
@@ -657,7 +789,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
             </tbody>
           </table>
         </div>
-      </div>
+      </details>
     </div>
   );
 }

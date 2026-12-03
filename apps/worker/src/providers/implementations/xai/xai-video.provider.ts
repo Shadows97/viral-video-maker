@@ -54,7 +54,7 @@ export class XaiVideoProvider implements IVideoProvider {
           image: { url: dataUrl },
           duration,
           aspect_ratio: req.aspectRatio || '9:16',
-          resolution: '720p',
+          resolution: req.resolution === '480p' ? '480p' : '720p',
         },
         timeoutMs: 60_000,
         maxAttempts: 2,

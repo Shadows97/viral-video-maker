@@ -21,13 +21,16 @@ export const STAGE_ORDER: PipelineStage[] = [
 ];
 
 export const STAGE_LABELS: Record<PipelineStage, { number: number; title: string; shortTitle: string }> = {
-  TOPIC: { number: 1, title: 'Sujet & Veille', shortTitle: 'Sujet' },
-  SCRIPT: { number: 2, title: 'Scénario & Découpage', shortTitle: 'Scénario' },
-  CHARACTERS: { number: 3, title: 'Personnages', shortTitle: 'Personnages' },
-  SCENES: { number: 4, title: 'Images & Prévisualisation', shortTitle: 'Scènes' },
-  VIDEOS: { number: 5, title: 'Animation Vidéo', shortTitle: 'Vidéos' },
-  EXPORT: { number: 6, title: 'Montage & Miniature', shortTitle: 'Export' },
+  TOPIC: { number: 1, title: 'Idée & Niche', shortTitle: 'Idée' },
+  SCRIPT: { number: 2, title: 'Histoire & Découpage', shortTitle: 'Histoire' },
+  CHARACTERS: { number: 3, title: 'Personnages & Voix', shortTitle: 'Personnages' },
+  SCENES: { number: 4, title: 'Images des scènes', shortTitle: 'Images' },
+  VIDEOS: { number: 5, title: 'Clips animés', shortTitle: 'Clips animés' },
+  EXPORT: { number: 6, title: 'Vidéo finale & Couverture', shortTitle: 'Vidéo finale' },
 };
+
+export const VideoResolutionEnum = z.enum(['720p', '480p']);
+export type VideoResolution = z.infer<typeof VideoResolutionEnum>;
 
 export const ProjectFormatEnum = z.enum(['FACELESS_NARRATION', 'ANIMATED_SHORT']);
 export type ProjectFormat = z.infer<typeof ProjectFormatEnum>;
@@ -177,6 +180,37 @@ export const SceneDraftSchema = z.object({
 
 export type SceneDraft = z.infer<typeof SceneDraftSchema>;
 
+export const DecisionSheetCastItemSchema = z.object({
+  name: z.string().min(1),
+  material_or_type: z.string().optional().default(''),
+  age: z.string().optional().default(''),
+  role: z.string().optional().default(''),
+  hue: z.string().optional().default(''),
+  mark: z.string().optional().default(''),
+  outfit: z.string().optional().default(''),
+  goal: z.string().optional().default(''),
+  voice_summary: z.string().optional().default(''),
+});
+
+export type DecisionSheetCastItem = z.infer<typeof DecisionSheetCastItemSchema>;
+
+export const DecisionSheetSchema = z.object({
+  title_options: z.array(z.string().min(2)).min(1).max(5).default([]),
+  selected_title: z.string().min(2),
+  summary_fr: z.string().min(5),
+  engine_fr: z.string().min(3),
+  obstacle_rule_fr: z.string().min(3),
+  twist_fr: z.string().min(3),
+  visible_mark_fr: z.string().optional().default(''),
+  single_location_en: z.string().min(3),
+  cast: z.array(DecisionSheetCastItemSchema).min(1).max(4).default([]),
+  beats_outline: z.array(z.string().min(3)).min(3).max(20).default([]),
+  opening_line_options: z.array(z.string().min(3)).min(1).max(5).default([]),
+  selected_opening_line: z.string().min(3),
+});
+
+export type DecisionSheet = z.infer<typeof DecisionSheetSchema>;
+
 export const StructuredStoryboardSchema = z.object({
   title_fr: z.string().min(2),
   full_voiceover_fr: z.string().optional().default(''),
@@ -184,6 +218,8 @@ export const StructuredStoryboardSchema = z.object({
   visual_bible_en: VisualBibleSchema,
   signature_prop_en: z.string().optional().default(''),
   ending_cta_fr: z.string().optional().default(''),
+  publish_caption_fr: z.string().optional().default(''),
+  publish_hashtags: z.array(z.string()).optional().default([]),
   bgm_mood: BgmMoodEnum.optional().default('DRAMATIC_PIANO'),
   cast_plan: z.array(CharacterProposalSchema).optional().default([]),
   scenes: z.array(SceneDraftSchema).min(4).max(30),

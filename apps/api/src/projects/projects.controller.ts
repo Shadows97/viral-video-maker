@@ -61,6 +61,11 @@ export class ProjectsController {
   }
 
   // Étape 2 : Scénario
+  @Post(':id/generate-decision-sheet')
+  generateDecisionSheet(@Param('id') id: string) {
+    return this.projects.triggerGenerateDecisionSheet(id);
+  }
+
   @Post(':id/generate-script')
   generateScript(@Param('id') id: string) {
     return this.projects.triggerGenerateScript(id);

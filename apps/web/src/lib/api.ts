@@ -2,7 +2,9 @@ import type {
   BgmMood,
   CharacterSheetMode,
   CharacterStyleId,
+  DecisionSheet,
   DialogueLine,
+  NicheId,
   PipelineRoutingConfig,
   PipelineStage,
   ProjectAudioMode,
@@ -13,6 +15,7 @@ import type {
   ShotType,
   StoryboardReviewSummary,
   SubtitleStyle,
+  VideoResolution,
   ViralFormula,
   VisualBible,
   WordTimestamp,
@@ -163,6 +166,16 @@ export interface ProjectDetailDto {
   projectFormat: ProjectFormat;
   audioMode: ProjectAudioMode;
   viralFormula?: ViralFormula;
+  userTwist?: string | null;
+  keptMechanic?: string | null;
+  nicheId?: NicheId;
+  isPartOneCliffhanger?: boolean;
+  decisionSheet?: DecisionSheet | null;
+  decisionApproved?: boolean;
+  videoResolution?: VideoResolution;
+  trimSilences?: boolean;
+  publishCaptionFr?: string | null;
+  publishHashtags?: string[] | null;
   parentProjectId?: string | null;
   episodeNumber?: number;
   previousEpisodeSummary?: string | null;

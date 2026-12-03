@@ -13,7 +13,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { countFrenchWords, DialogueLine, estimateSpeechSeconds, SceneTransition, ShotType, VisualBible } from '@virale/shared';
+import { countFrenchWords, DecisionSheet, DialogueLine, estimateSpeechSeconds, SceneTransition, ShotType, VisualBible } from '@virale/shared';
 import { apiFetch, ProjectDetailDto, SceneDto } from '@/lib/api';
 
 interface ScriptStageViewProps {
@@ -40,6 +40,13 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
   const [signaturePropEn, setSignaturePropEn] = useState(project.signaturePropEn || '');
   const [endingCtaText, setEndingCtaText] = useState(project.endingCtaText || '');
   const [sceneDrafts, setSceneDrafts] = useState<Record<string, Partial<SceneDto>>>({});
+  const [sheetDraft, setSheetDraft] = useState<DecisionSheet | null>(project.decisionSheet || null);
+
+  useEffect(() => {
+    if (project.decisionSheet) {
+      setSheetDraft(project.decisionSheet);
+    }
+  }, [project.decisionSheet]);
 
   const isAnimatedShort = project.projectFormat === 'ANIMATED_SHORT';
   const liveWordCount = project.scenes.length
@@ -71,6 +78,41 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
     setError(null);
     try {
       await apiFetch(`/projects/${project.id}/reset-status`, { method: 'POST' });
+      await onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGenerateDecisionSheet() {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/projects/${project.id}/generate-decision-sheet`, { method: 'POST' });
+      await onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleApproveSheetAndGenerateScript() {
+    if (!sheetDraft) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/projects/${project.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: sheetDraft.selected_title || project.title,
+          decisionSheet: sheetDraft,
+          decisionApproved: true,
+        }),
+      });
+      await apiFetch(`/projects/${project.id}/generate-script`, { method: 'POST' });
       await onRefresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -172,16 +214,26 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
         <div>
           <h2 className="text-lg font-bold text-white">
-            Étape 2 — Scénario & Découpage ({isAnimatedShort ? '13–15 scènes · > 60 s' : '16–19 scènes · > 60 s'})
+            Étape 2 — Votre histoire &amp; découpage ({isAnimatedShort ? '12–16 scènes · > 60 s' : '16–18 scènes · > 60 s'})
           </h2>
           <p className="text-sm text-zinc-400">
             {isAnimatedShort
-              ? 'Générez le court-métrage dialogué (> 60 s, 1 locuteur/plan privilégié pour un lip-sync parfait), ajustez chaque scène puis validez.'
-              : 'Générez le script optimisé rétention (> 60 s / 162–180 mots), ajustez chaque scène puis validez pour passer au casting personnage.'}
+              ? 'Préparez d’abord la fiche de l’histoire pour valider le titre, l’accroche et le fil avant de payer les images.'
+              : 'Générez une histoire de plus d’une minute optimisée pour être regardée jusqu’à la fin.'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={busy || isGenerating}
+            onClick={handleGenerateDecisionSheet}
+            className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-4 py-2.5 text-sm font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+          >
+            {isGenerating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {sheetDraft ? 'Refaire la fiche de l’histoire' : '1. Préparer la fiche (5 s)'}
+          </button>
+
           <button
             type="button"
             disabled={busy || isGenerating}
@@ -196,10 +248,10 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
               <Sparkles className="h-4 w-4" />
             )}
             {isGenerating
-              ? `Génération en cours (${elapsedSec} s)...`
+              ? `Écriture en cours (${elapsedSec} s)...`
               : project.scenes.length > 0
-                ? 'Régénérer le scénario'
-                : 'Générer le scénario avec Grok'}
+                ? 'Réécrire toutes les scènes'
+                : 'Écrire directement les scènes'}
           </button>
 
           {isGenerating && (
@@ -208,10 +260,10 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
               disabled={busy}
               onClick={handleResetStatus}
               className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3.5 py-2.5 text-xs font-semibold text-amber-200 hover:bg-amber-900/40"
-              title="Débloquer le statut si le modèle met trop de temps"
+              title="Débloquer si l’écriture met trop de temps"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Débloquer / Annuler
+              Annuler l’attente
             </button>
           )}
 
@@ -223,11 +275,135 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
               className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" />
-              Valider le scénario → Personnages
+              Valider l’histoire → Personnages
             </button>
           )}
         </div>
       </div>
+
+      {/* Fiche de Décision interactive (validation avant de lancer les scènes / images) */}
+      {sheetDraft && (
+        <div className="space-y-4 rounded-2xl border border-emerald-500/40 bg-emerald-950/15 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-emerald-200">
+                Fiche de votre histoire (à valider avant les images)
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Choisissez votre titre préféré, votre première phrase d’accroche, ajustez si besoin puis lancez l’écriture des scènes.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busy || isGenerating}
+              onClick={handleApproveSheetAndGenerateScript}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+            >
+              <Sparkles className="h-4 w-4" />
+              Valider cette fiche et écrire les scènes
+            </button>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                Choisir un titre court (2 à 5 mots)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {(sheetDraft.title_options?.length ? sheetDraft.title_options : [sheetDraft.selected_title]).map(
+                  (tOpt) => (
+                    <button
+                      key={tOpt}
+                      type="button"
+                      onClick={() => setSheetDraft((s) => (s ? { ...s, selected_title: tOpt } : s))}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                        sheetDraft.selected_title === tOpt
+                          ? 'border-emerald-400 bg-emerald-500/25 text-white'
+                          : 'border-studio-border bg-studio-bg text-zinc-300 hover:border-zinc-500'
+                      }`}
+                    >
+                      {tOpt}
+                    </button>
+                  ),
+                )}
+              </div>
+              <input
+                value={sheetDraft.selected_title}
+                onChange={(e) => setSheetDraft((s) => (s ? { ...s, selected_title: e.target.value } : s))}
+                className="mt-2 w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-1.5 text-xs text-white"
+              />
+            </div>
+
+            <div>
+              <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                Choisir la première phrase (les 2 premières secondes)
+              </span>
+              <div className="space-y-1.5">
+                {(sheetDraft.opening_line_options?.length
+                  ? sheetDraft.opening_line_options
+                  : [sheetDraft.selected_opening_line]
+                ).map((lineOpt) => (
+                  <button
+                    key={lineOpt}
+                    type="button"
+                    onClick={() => setSheetDraft((s) => (s ? { ...s, selected_opening_line: lineOpt } : s))}
+                    className={`block w-full rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
+                      sheetDraft.selected_opening_line === lineOpt
+                        ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                        : 'border-studio-border bg-studio-bg text-zinc-300 hover:border-zinc-500'
+                    }`}
+                  >
+                    « {lineOpt} »
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-3 text-xs">
+            <label className="block">
+              <span className="mb-1 block font-semibold text-zinc-400">Qui veut quoi (moteur)</span>
+              <input
+                value={sheetDraft.engine_fr}
+                onChange={(e) => setSheetDraft((s) => (s ? { ...s, engine_fr: e.target.value } : s))}
+                className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1.5 text-white"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block font-semibold text-zinc-400">Règle qui bloque</span>
+              <input
+                value={sheetDraft.obstacle_rule_fr}
+                onChange={(e) => setSheetDraft((s) => (s ? { ...s, obstacle_rule_fr: e.target.value } : s))}
+                className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1.5 text-white"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block font-semibold text-zinc-400">Retournement &amp; objet clé</span>
+              <input
+                value={sheetDraft.twist_fr}
+                onChange={(e) => setSheetDraft((s) => (s ? { ...s, twist_fr: e.target.value } : s))}
+                className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1.5 text-white"
+              />
+            </label>
+          </div>
+
+          <div>
+            <span className="mb-1 block text-xs font-semibold text-zinc-400">
+              Fil de l’histoire (chaque ligne = une nouvelle étape avec « Alors / Mais »)
+            </span>
+            <textarea
+              rows={4}
+              value={sheetDraft.beats_outline.join('\n')}
+              onChange={(e) =>
+                setSheetDraft((s) =>
+                  s ? { ...s, beats_outline: e.target.value.split('\n').filter((l) => l.trim()) } : s,
+                )
+              }
+              className="w-full rounded-lg border border-studio-border bg-studio-bg p-2.5 text-xs text-zinc-200"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Word Count & Monetization Gauge */}
       {project.scenes.length > 0 && (
@@ -263,7 +439,7 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-bold text-violet-200">
               <Sparkles className="h-4 w-4 text-violet-400" />
-              <span>Audit automatique Script Doctor v3.1</span>
+              <span>Vérification automatique de l’histoire</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="rounded-full bg-black/30 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
@@ -306,69 +482,72 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
         </div>
       )}
 
-      {/* Visual Bible Editor */}
+      {/* Visual Bible Editor (replié par défaut) */}
       {project.visualBible && (
-        <div className="rounded-2xl border border-studio-border bg-studio-panel p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-bold uppercase tracking-wider text-violet-300">
-              Fiche de Cohérence Visuelle (Visual Bible EN)
-            </h3>
-            <button
-              type="button"
-              onClick={handleSaveBible}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-card px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-violet-500"
-            >
-              <Save className="h-3.5 w-3.5" />
-              Enregistrer la fiche
-            </button>
-          </div>
-          <div className="grid gap-3 md:grid-cols-2">
-            {(
-              [
-                ['art_style', 'Style artistique'],
-                ['color_palette', 'Palette de couleurs'],
-                ['lighting', 'Éclairage'],
-                ['environment_rules', 'Décors & atmosphère'],
-              ] as const
-            ).map(([field, label]) => (
-              <label key={field} className="block">
-                <span className="mb-1 block text-xs font-medium text-zinc-400">{label}</span>
-                <input
-                  value={bible[field] || ''}
-                  onChange={(e) => setBible((b) => ({ ...b, [field]: e.target.value }))}
-                  className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-zinc-100 focus:border-violet-500 focus:outline-none"
-                />
-              </label>
-            ))}
-            {isAnimatedShort && (
-              <>
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-fuchsia-300">
-                    Objet fil rouge / signature (EN)
-                  </span>
+        <details className="rounded-2xl border border-studio-border bg-studio-panel p-4">
+          <summary className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-violet-300 hover:text-violet-200">
+            <span>Décor &amp; ambiance générale (options avancées)</span>
+            <span className="text-[11px] font-normal text-zinc-400">cliquer pour ouvrir</span>
+          </summary>
+          <div className="mt-4 space-y-3">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleSaveBible}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-card px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-violet-500"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Enregistrer ces réglages
+              </button>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              {(
+                [
+                  ['art_style', 'Style visuel'],
+                  ['color_palette', 'Couleurs'],
+                  ['lighting', 'Lumière'],
+                  ['environment_rules', 'Lieu unique (EN)'],
+                ] as const
+              ).map(([field, label]) => (
+                <label key={field} className="block">
+                  <span className="mb-1 block text-xs font-medium text-zinc-400">{label}</span>
                   <input
-                    value={signaturePropEn}
-                    onChange={(e) => setSignaturePropEn(e.target.value)}
-                    placeholder="Ex: Small pink pastry box tied with silk ribbon"
-                    className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
+                    value={bible[field] || ''}
+                    onChange={(e) => setBible((b) => ({ ...b, [field]: e.target.value }))}
+                    className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-zinc-100 focus:border-violet-500 focus:outline-none"
                   />
                 </label>
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-fuchsia-300">
-                    Bandeau CTA fin d’épisode (FR)
-                  </span>
-                  <input
-                    value={endingCtaText}
-                    onChange={(e) => setEndingCtaText(e.target.value)}
-                    placeholder="Ex: ABONNE-TOI POUR LA SUITE"
-                    className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
-                  />
-                </label>
-              </>
-            )}
+              ))}
+              {isAnimatedShort && (
+                <>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-fuchsia-300">
+                      Objet clé de l’histoire (EN)
+                    </span>
+                    <input
+                      value={signaturePropEn}
+                      onChange={(e) => setSignaturePropEn(e.target.value)}
+                      placeholder="Ex: Pink suitcase, golden key"
+                      className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-fuchsia-300">
+                      Question finale affichée à l’écran (FR)
+                    </span>
+                    <input
+                      value={endingCtaText}
+                      onChange={(e) => setEndingCtaText(e.target.value)}
+                      placeholder="Ex: Tu lui pardonnerais, toi ?"
+                      className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
+                    />
+                  </label>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        </details>
       )}
 
       {/* Scenes Script Table */}
@@ -425,9 +604,9 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                         title="Cadrage cinéma de ce plan"
                         className="rounded-md border border-violet-500/30 bg-violet-950/30 px-1.5 py-0.5 text-[11px] font-semibold text-violet-200"
                       >
-                        <option value="MCU_SPEAKER">MCU (Speaker)</option>
-                        <option value="TWO_SHOT">Two-Shot (2 persos)</option>
-                        <option value="ACTION_INSERT">Insert Action</option>
+                        <option value="MCU_SPEAKER">Gros plan (celui qui parle)</option>
+                        <option value="TWO_SHOT">Plan à deux</option>
+                        <option value="ACTION_INSERT">Détail d’action (mains / objet)</option>
                       </select>
                     )}
                     <span
@@ -450,14 +629,14 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                           },
                         }))
                       }
-                      title="Cliquer pour basculer CUT / Fondu au noir (ellipse temporelle)"
+                      title="Cliquer pour basculer Coupure nette / Fondu au noir (saut dans le temps)"
                       className={`rounded-md border px-2 py-0.5 text-[11px] font-bold transition ${
                         currentTransition === 'FADE_BLACK'
                           ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
                           : 'border-studio-border bg-studio-bg text-zinc-400 hover:text-white'
                       }`}
                     >
-                      {currentTransition === 'FADE_BLACK' ? '◼ FADE_BLACK' : '✂ CUT'}
+                      {currentTransition === 'FADE_BLACK' ? '◼ Fondu au noir' : '✂ Coupure nette'}
                     </button>
                     {isAnimatedShort && currentChars.length > 0 && (
                       <span className="rounded-md bg-fuchsia-600/20 px-2 py-0.5 text-[11px] font-medium text-fuchsia-300">
@@ -477,7 +656,7 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                           }
                         />
                         <Link2 className="h-3 w-3 text-violet-400" />
-                        Continuité plan #{scene.order - 1}
+                        Même décor que #{scene.order - 1}
                       </label>
                     )}
                   </div>
@@ -580,13 +759,13 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                   </div>
                 )}
 
-                <div className="grid gap-3 lg:grid-cols-3">
+                <div className="space-y-3">
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-semibold text-zinc-400">
-                      {isAnimatedShort ? 'Texte sous-titres (auto-synchronisé)' : 'Narration Voix Off (FR)'}
+                      {isAnimatedShort ? 'Texte affiché à l’écran (sous-titres)' : 'Texte raconté (voix off)'}
                     </span>
                     <textarea
-                      rows={3}
+                      rows={2}
                       value={draft.narrationText ?? scene.narrationText}
                       onChange={(e) =>
                         setSceneDrafts((prev) => ({
@@ -597,38 +776,46 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                       className="w-full rounded-lg border border-studio-border bg-studio-bg p-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
                     />
                   </label>
-                  <label className="block">
-                    <span className="mb-1 block text-[11px] font-semibold text-zinc-400">
-                      Prompt Visuel 9:16 (EN)
-                    </span>
-                    <textarea
-                      rows={3}
-                      value={draft.imagePrompt ?? scene.imagePrompt}
-                      onChange={(e) =>
-                        setSceneDrafts((prev) => ({
-                          ...prev,
-                          [scene.id]: { ...prev[scene.id], imagePrompt: e.target.value },
-                        }))
-                      }
-                      className="w-full rounded-lg border border-studio-border bg-studio-bg p-2.5 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="mb-1 block text-[11px] font-semibold text-zinc-400">
-                      Prompt Animation Caméra (EN)
-                    </span>
-                    <textarea
-                      rows={3}
-                      value={draft.motionPrompt ?? scene.motionPrompt}
-                      onChange={(e) =>
-                        setSceneDrafts((prev) => ({
-                          ...prev,
-                          [scene.id]: { ...prev[scene.id], motionPrompt: e.target.value },
-                        }))
-                      }
-                      className="w-full rounded-lg border border-studio-border bg-studio-bg p-2.5 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
-                    />
-                  </label>
+
+                  <details className="rounded-lg border border-studio-border/60 bg-studio-bg/40 px-3 py-2">
+                    <summary className="cursor-pointer text-[11px] font-medium text-zinc-400 hover:text-zinc-200">
+                      Consignes techniques IA de cette scène (avancé — description image &amp; caméra)
+                    </summary>
+                    <div className="mt-2 grid gap-3 md:grid-cols-2">
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-semibold text-zinc-400">
+                          Description de l’image (en anglais)
+                        </span>
+                        <textarea
+                          rows={3}
+                          value={draft.imagePrompt ?? scene.imagePrompt}
+                          onChange={(e) =>
+                            setSceneDrafts((prev) => ({
+                              ...prev,
+                              [scene.id]: { ...prev[scene.id], imagePrompt: e.target.value },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-studio-border bg-studio-bg p-2.5 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[11px] font-semibold text-zinc-400">
+                          Mouvement de caméra (en anglais)
+                        </span>
+                        <textarea
+                          rows={3}
+                          value={draft.motionPrompt ?? scene.motionPrompt}
+                          onChange={(e) =>
+                            setSceneDrafts((prev) => ({
+                              ...prev,
+                              [scene.id]: { ...prev[scene.id], motionPrompt: e.target.value },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-studio-border bg-studio-bg p-2.5 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+                        />
+                      </label>
+                    </div>
+                  </details>
                 </div>
               </div>
             );

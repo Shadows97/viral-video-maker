@@ -160,9 +160,9 @@ export default function SettingsPage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Paramètres & Routage IA Multi-Provider</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">Réglages</h1>
           <p className="text-sm text-zinc-400">
-            Gérez vos clés API chiffrées AES-256-GCM, assignez le modèle de chaque étape et ajustez vos prompts système.
+            Ajoutez vos clés de connexion, choisissez les voix par défaut et votre musique de fond.
           </p>
         </div>
 
@@ -173,7 +173,7 @@ export default function SettingsPage() {
           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-50 sm:w-auto"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-          Enregistrer tous les paramètres
+          Enregistrer les réglages
         </button>
       </div>
 
@@ -193,7 +193,7 @@ export default function SettingsPage() {
       <section className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
         <div className="flex items-center gap-2">
           <KeyRound className="h-5 w-5 text-violet-400" />
-          <h2 className="text-lg font-bold text-white">1. Clés API Chiffrées (AES-256-GCM)</h2>
+          <h2 className="text-lg font-bold text-white">1. Vos clés de connexion aux moteurs vidéo &amp; voix</h2>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -297,34 +297,41 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* 2. PIPELINE ROUTING MATRIX */}
-      <section className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+      {/* 2. RÉGLAGES AVANCÉS (MOTEURS IA & CONSIGNES SYSTÈME) — repliés par défaut */}
+      <details className="rounded-2xl border border-studio-border bg-studio-panel p-5">
+        <summary className="flex cursor-pointer items-center justify-between gap-2 text-base font-bold text-white hover:text-violet-200">
+          <span className="inline-flex items-center gap-2">
             <Sliders className="h-5 w-5 text-violet-400" />
-            <h2 className="text-lg font-bold text-white">2. Matrice de Routage IA par Étape</h2>
-          </div>
+            2. Réglages avancés (choix des moteurs IA &amp; consignes — facultatif)
+          </span>
+          <span className="text-xs font-normal text-zinc-400">cliquer pour ouvrir</span>
+        </summary>
 
-          <button
-            type="button"
-            onClick={() => {
-              setRouting({
-                ...routing,
-                research: { ...routing.research, provider: 'xai', model: 'grok-4.20-0309-non-reasoning' },
-                script: { ...routing.script, provider: 'xai', model: 'grok-4.20-0309-non-reasoning' },
-                image: { ...routing.image, provider: 'xai', model: 'grok-imagine-image-2.0' },
-                video: { ...routing.video, provider: 'xai', model: 'grok-imagine-video-1.5' },
-              });
-              setBanner({
-                type: 'ok',
-                text: 'Modèles rapides recommandés appliqués (grok-4.20-0309-non-reasoning). Cliquez sur "Enregistrer tous les paramètres".',
-              });
-            }}
-            className="rounded-lg border border-violet-500/40 bg-violet-600/20 px-3 py-1.5 text-xs font-semibold text-violet-200 hover:bg-violet-600/30"
-          >
-            Appliquer les modèles rapides recommandés (Grok 4.20)
-          </button>
-        </div>
+        <div className="mt-5 space-y-6">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-sm font-bold text-zinc-200">Choix des moteurs par étape</div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRouting({
+                    ...routing,
+                    research: { ...routing.research, provider: 'xai', model: 'grok-4.20-0309-non-reasoning' },
+                    script: { ...routing.script, provider: 'xai', model: 'grok-4.20-0309-non-reasoning' },
+                    image: { ...routing.image, provider: 'xai', model: 'grok-imagine-image-2.0' },
+                    video: { ...routing.video, provider: 'xai', model: 'grok-imagine-video-1.5' },
+                  });
+                  setBanner({
+                    type: 'ok',
+                    text: 'Configuration rapide appliquée. Cliquez sur « Enregistrer les réglages » en haut.',
+                  });
+                }}
+                className="rounded-lg border border-violet-500/40 bg-violet-600/20 px-3 py-1.5 text-xs font-semibold text-violet-200 hover:bg-violet-600/30"
+              >
+                Remettre les moteurs rapides recommandés
+              </button>
+            </div>
 
         <datalist id="xai-text-models">
           {(testResults.xai?.availableModels?.filter((m) => !m.includes('imagine')) ||
@@ -506,9 +513,9 @@ export default function SettingsPage() {
 
           {/* Render & Storage */}
           <div className="space-y-2 rounded-xl border border-studio-border bg-studio-card p-4">
-            <div className="text-xs font-bold uppercase tracking-wider text-violet-300">6. Montage & Rétention</div>
+            <div className="text-xs font-bold uppercase tracking-wider text-violet-300">6. Musique &amp; Nettoyage</div>
             <label className="flex items-center justify-between text-xs text-zinc-300">
-              <span>Ducking musique (dB)</span>
+              <span>Volume de la musique (dB)</span>
               <input
                 type="number"
                 min={-35}
@@ -524,7 +531,7 @@ export default function SettingsPage() {
               />
             </label>
             <label className="flex items-center justify-between text-xs text-zinc-300">
-              <span>Purge fichiers temp (jours)</span>
+              <span>Conserver les brouillons (jours)</span>
               <input
                 type="number"
                 min={1}
@@ -545,54 +552,56 @@ export default function SettingsPage() {
                   })
                 }
               />
-              Réutiliser le portrait personnage en référence
+              Garder les mêmes personnages d’une scène à l’autre
             </label>
           </div>
         </div>
-      </section>
+          </div>
 
-      {/* 3. SYSTEM PROMPTS EDITOR */}
-      <section className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold text-white">3. Éditeur de Prompts Système (sans redéploiement)</h2>
-          <button
-            type="button"
-            onClick={() => setPrompts(settings.defaultPrompts)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-card px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Réinitialiser les prompts par défaut
-          </button>
+          {/* 3. SYSTEM PROMPTS EDITOR */}
+          <div className="space-y-4 border-t border-studio-border pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">Consignes d’écriture IA (Prompts système)</h3>
+              <button
+                type="button"
+                onClick={() => setPrompts(settings.defaultPrompts)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-card px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Remettre les consignes par défaut
+              </button>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              {(
+                [
+                  ['researchSystemPrompt', 'Consigne — Recherche d’idées'],
+                  ['scriptSystemPrompt', 'Consigne — Histoire en voix off'],
+                  ['characterSystemPrompt', 'Consigne — Création de personnages'],
+                  ['thumbnailSystemPrompt', 'Consigne — Miniatures / Couvertures'],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="block">
+                  <span className="mb-1 block text-xs font-semibold text-zinc-300">{label}</span>
+                  <textarea
+                    rows={6}
+                    value={prompts[key]}
+                    onChange={(e) => setPrompts((p) => ({ ...p, [key]: e.target.value }))}
+                    className="w-full rounded-xl border border-studio-border bg-studio-bg p-3 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
         </div>
+      </details>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          {(
-            [
-              ['researchSystemPrompt', 'Prompt Système — Veille Virale'],
-              ['scriptSystemPrompt', 'Prompt Système — Scénarisation & 16–20 Scènes'],
-              ['characterSystemPrompt', 'Prompt Système — Proposition de Personnages'],
-              ['thumbnailSystemPrompt', 'Prompt Système — Concepts de Miniatures'],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key} className="block">
-              <span className="mb-1 block text-xs font-semibold text-zinc-300">{label}</span>
-              <textarea
-                rows={6}
-                value={prompts[key]}
-                onChange={(e) => setPrompts((p) => ({ ...p, [key]: e.target.value }))}
-                className="w-full rounded-xl border border-studio-border bg-studio-bg p-3 text-xs text-zinc-200 focus:border-violet-500 focus:outline-none"
-              />
-            </label>
-          ))}
-        </div>
-      </section>
-
-      {/* 4. ROYALTY-FREE MUSIC LIBRARY */}
+      {/* 3. ROYALTY-FREE MUSIC LIBRARY */}
       <section className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Music className="h-5 w-5 text-violet-400" />
-            <h2 className="text-lg font-bold text-white">4. Bibliothèque Musicale Libre de Droits</h2>
+            <h2 className="text-lg font-bold text-white">3. Vos musiques de fond personnalisées</h2>
           </div>
 
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500">

@@ -48,9 +48,9 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Tableau de bord des projets</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-white">Mes vidéos</h1>
           <p className="text-sm text-zinc-400">
-            Pilotez vos productions vidéo 9:16 étape par étape avec validation à chaque phase.
+            Créez vos histoires TikTok étape par étape, de l’idée jusqu’au téléchargement MP4.
           </p>
         </div>
         <Link
@@ -58,7 +58,7 @@ export default function DashboardPage() {
           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25 hover:bg-violet-500 sm:w-auto"
         >
           <PlusCircle className="h-4 w-4" />
-          Nouveau projet / Veille IA
+          Créer une vidéo
         </Link>
       </div>
 
@@ -66,21 +66,21 @@ export default function DashboardPage() {
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-studio-border bg-studio-panel p-4">
           <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Projets créés</span>
+            <span>Histoires créées</span>
             <Clapperboard className="h-4 w-4 text-violet-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-white">{projects.length}</div>
         </div>
         <div className="rounded-2xl border border-studio-border bg-studio-panel p-4">
           <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Vidéos exportées (MP4)</span>
+            <span>Vidéos terminées</span>
             <Sparkles className="h-4 w-4 text-emerald-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-emerald-400">{completedCount}</div>
         </div>
         <div className="rounded-2xl border border-studio-border bg-studio-panel p-4">
           <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Coût API cumulé estimé</span>
+            <span>Budget utilisé</span>
             <DollarSign className="h-4 w-4 text-amber-400" />
           </div>
           <div className="mt-2 text-2xl font-bold text-white">${totalCost.toFixed(3)}</div>
@@ -89,31 +89,31 @@ export default function DashboardPage() {
 
       {error && (
         <div className="rounded-xl border border-red-500/40 bg-red-950/40 p-4 text-sm text-red-200">
-          {error} — Vérifiez que le conteneur API (`:4000`) est démarré.
+          Le serveur ne répond pas encore ({error}). Réessayez dans quelques secondes.
         </div>
       )}
 
       {loading ? (
-        <div className="py-12 text-center text-sm text-zinc-400">Chargement des projets...</div>
+        <div className="py-12 text-center text-sm text-zinc-400">Chargement de vos vidéos...</div>
       ) : projects.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-studio-border bg-studio-panel/40 p-12 text-center">
           <Sparkles className="mx-auto mb-3 h-10 w-10 text-violet-400" />
-          <h2 className="text-lg font-bold text-white">Prêt pour votre première vidéo virale ?</h2>
+          <h2 className="text-lg font-bold text-white">Prêt pour votre première vidéo ?</h2>
           <p className="mx-auto mt-1 max-w-md text-sm text-zinc-400">
-            Commencez par renseigner votre clé API xAI (Grok) dans Paramètres, puis lancez une veille virale internationale ou importez votre premier sujet.
+            Ajoutez d’abord votre clé de connexion dans Réglages, puis choisissez une idée tendance ou écrivez votre propre histoire.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
             <Link
               href="/settings"
               className="rounded-xl border border-studio-border bg-studio-card px-4 py-2.5 text-sm font-semibold text-zinc-200 hover:border-violet-500"
             >
-              1. Configurer ma clé API Grok
+              1. Ajouter ma clé de connexion
             </Link>
             <Link
               href="/new"
               className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
             >
-              2. Créer un projet
+              2. Créer une vidéo
             </Link>
           </div>
         </div>

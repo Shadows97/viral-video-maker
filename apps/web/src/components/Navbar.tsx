@@ -8,9 +8,9 @@ export function Navbar() {
   const pathname = usePathname();
 
   const navItems = [
-    { href: '/', label: 'Projets', icon: LayoutDashboard },
-    { href: '/new', label: 'Veille & Nouveau', icon: Sparkles },
-    { href: '/settings', label: 'Paramètres & IA', icon: Settings2 },
+    { href: '/', label: 'Mes vidéos', icon: LayoutDashboard },
+    { href: '/new', label: 'Trouver une idée', icon: Sparkles },
+    { href: '/settings', label: 'Réglages', icon: Settings2 },
   ];
 
   return (
@@ -23,7 +23,7 @@ export function Navbar() {
           <div className="flex min-w-0 flex-col leading-none">
             <span className="truncate text-sm font-bold sm:text-base">ViraleVideoApp</span>
             <span className="hidden text-[11px] font-medium text-violet-400 sm:block">
-              Studio Multi-Provider 9:16
+              Créateur de vidéos courtes
             </span>
           </div>
         </Link>
@@ -52,12 +52,12 @@ export function Navbar() {
 
           <Link
             href="/new"
-            title="Nouvelle vidéo"
-            aria-label="Nouvelle vidéo"
+            title="Créer une vidéo"
+            aria-label="Créer une vidéo"
             className="ml-1 inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-2.5 py-2 text-sm font-semibold text-white shadow-md shadow-violet-600/25 transition hover:bg-violet-500 sm:ml-2 sm:px-3.5"
           >
             <PlusCircle className="h-4 w-4" />
-            <span className="hidden md:inline">Nouvelle vidéo</span>
+            <span className="hidden md:inline">Créer une vidéo</span>
           </Link>
         </nav>
       </div>

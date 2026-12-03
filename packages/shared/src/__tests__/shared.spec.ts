@@ -2,12 +2,15 @@ import { describe, it, expect } from 'vitest';
 import {
   CHARACTER_STYLE_PRESETS,
   countFrenchWords,
+  DecisionSheetSchema,
   decryptSecret,
   encryptSecret,
   estimateCostUsd,
   getCharacterStylePreset,
+  getNichePreset,
   isStageUnlocked,
   maskApiKey,
+  NICHE_PRESETS,
   PipelineRoutingConfigSchema,
   stripFrenchAccents,
   StructuredStoryboardSchema,
@@ -188,5 +191,33 @@ describe('@virale/shared storyboard, routing & stage gates', () => {
     expect(codes).toContain('SPEAKER_NOT_IN_SCENE');
     expect(codes).toContain('INVERTED_SPEAKER_OR_SELF_THIRD_PERSON');
     expect(codes).toContain('FORBIDDEN_CAMERA_MOVE');
+    expect(codes).toContain('REPEATED_SHOT_TYPE');
+    expect(codes).toContain('MISSING_FINAL_QUESTION');
+  });
+
+  it('validates v4 DecisionSheetSchema, 12 NICHE_PRESETS, and publish metadata', () => {
+    expect(NICHE_PRESETS).toHaveLength(12);
+    expect(getNichePreset('CATS_DRAMA').safetyGuardEn).toContain('Invented');
+
+    const sheet = DecisionSheetSchema.parse({
+      title_options: ['Elle ferme la porte', 'Le tiroir verrouillé', 'Pas de place ici'],
+      selected_title: 'Le tiroir verrouillé',
+      summary_fr: 'Une mère pomme enferme le journal de sa fille avant la fête du village.',
+      engine_fr: 'Pommina veut récupérer sa clé contre sa mère Pommera.',
+      obstacle_rule_fr: 'Seul le gagnant du marché garde la clé du cellier.',
+      twist_fr: 'La clé ouvre la boîte de biscuits déjà posée sur la table au plan 2.',
+      visible_mark_fr: 'Feuille fendue sur la joue gauche.',
+      single_location_en: 'Sunlit stone bakery courtyard in a small French village',
+      cast: [
+        { name: 'Pommina', material_or_type: 'Pomme', age: '19 ans', role: 'Celui qui encaisse' },
+        { name: 'Pommera', material_or_type: 'Pomme', age: '45 ans', role: 'Celui qui fait mal' },
+        { name: 'Citronin', material_or_type: 'Citron', age: '60 ans', role: 'Celui qui regarde' },
+      ],
+      beats_outline: ['Scène 1 : Clé confisquée', 'Scène 2 : Alors marché', 'Scène 3 : Mais boîte ouverte'],
+      opening_line_options: ['Minuit Pommina, ta valise reste dehors !'],
+      selected_opening_line: 'Minuit Pommina, ta valise reste dehors !',
+    });
+    expect(sheet.selected_title).toBe('Le tiroir verrouillé');
+    expect(sheet.cast).toHaveLength(3);
   });
 });

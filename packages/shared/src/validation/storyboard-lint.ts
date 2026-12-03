@@ -8,7 +8,12 @@ export type StoryboardIssueCode =
   | 'BEAT_MONOTONY'
   | 'TOTAL_DURATION_UNDER_60S'
   | 'NARRATION_DIALOGUE_MISMATCH'
-  | 'FORBIDDEN_CAMERA_MOVE';
+  | 'FORBIDDEN_CAMERA_MOVE'
+  | 'REPEATED_SHOT_TYPE'
+  | 'TITLE_TOO_LONG'
+  | 'TOO_MANY_CHARACTERS'
+  | 'CONTAINS_PUIS_SEQUENCE'
+  | 'MISSING_FINAL_QUESTION';
 
 export interface StoryboardIssue {
   sceneIndex: number;
@@ -34,6 +39,25 @@ export function lintStoryboard(sb: StructuredStoryboard): StoryboardIssue[] {
   let totalDuration = 0;
   let consecutiveBeat = '';
   let beatRun = 0;
+  let prevShotType = '';
+
+  if (countFrenchWords(sb.title_fr || '') > 5) {
+    issues.push({
+      sceneIndex: 0,
+      code: 'TITLE_TOO_LONG',
+      severity: 'warning',
+      message: `Titre "${sb.title_fr}" > 5 mots (risque d’être tronqué sur la miniature/TikTok).`,
+    });
+  }
+
+  if ((sb.cast_plan?.length ?? 0) > 3) {
+    issues.push({
+      sceneIndex: 0,
+      code: 'TOO_MANY_CHARACTERS',
+      severity: 'warning',
+      message: `${sb.cast_plan!.length} personnages dans le casting (3 maximum recommandés pour la clarté).`,
+    });
+  }
 
   for (const scene of sb.scenes) {
     const dur = Math.max(2, scene.estimated_duration || 4);
@@ -53,6 +77,16 @@ export function lintStoryboard(sb: StructuredStoryboard): StoryboardIssue[] {
       consecutiveBeat = scene.beat;
       beatRun = 1;
     }
+
+    if (prevShotType && scene.shot_type && scene.shot_type === prevShotType) {
+      issues.push({
+        sceneIndex: scene.index,
+        code: 'REPEATED_SHOT_TYPE',
+        severity: 'warning',
+        message: `Cadrage "${scene.shot_type}" identique au plan précédent (alternez MCU_SPEAKER / TWO_SHOT / ACTION_INSERT).`,
+      });
+    }
+    prevShotType = scene.shot_type || '';
 
     const visibleLower = (scene.characters_in_scene || []).map((c) => c.trim().toLowerCase());
     const activeDialogues = (scene.dialogues || []).filter((d) => d.line_fr?.trim());
@@ -121,14 +155,24 @@ export function lintStoryboard(sb: StructuredStoryboard): StoryboardIssue[] {
       activeDialogues.length > 0
         ? activeDialogues.map((d) => d.line_fr).join(' ')
         : scene.narration_fr || '';
+
+    if (/\b(puis|et ensuite)\b/i.test(spokenText)) {
+      issues.push({
+        sceneIndex: scene.index,
+        code: 'CONTAINS_PUIS_SEQUENCE',
+        severity: 'warning',
+        message: 'Présence de « puis / et ensuite » : vérifiez que le plan ne raconte qu’un seul événement.',
+      });
+    }
+
     const words = countFrenchWords(spokenText);
-    const maxWords = Math.ceil(dur * 2.8) + 2;
+    const maxWords = Math.ceil(dur * 2.3) + 2;
     if (words > maxWords) {
       issues.push({
         sceneIndex: scene.index,
         code: 'SPEECH_DENSITY_TOO_HIGH',
         severity: 'warning',
-        message: `${words} mots pour ${dur.toFixed(1)}s (${(words / dur).toFixed(1)} mots/s) — risque de débit précipité.`,
+        message: `${words} mots pour ${dur.toFixed(1)}s (${(words / dur).toFixed(1)} mots/s > 2.3 mots/s) — risque de débit précipité.`,
       });
     }
 
@@ -141,6 +185,24 @@ export function lintStoryboard(sb: StructuredStoryboard): StoryboardIssue[] {
         code: 'FORBIDDEN_CAMERA_MOVE',
         severity: 'error',
         message: `Mouvement caméra interdit dans motion_prompt_en: "${scene.motion_prompt_en}".`,
+      });
+    }
+  }
+
+  const lastScene = sb.scenes[sb.scenes.length - 1];
+  if (lastScene) {
+    const lastActive = (lastScene.dialogues || []).filter((d) => d.line_fr?.trim());
+    const lastText = (
+      lastActive.length > 0
+        ? lastActive[lastActive.length - 1].line_fr
+        : lastScene.narration_fr || ''
+    ).trim();
+    if (lastText && (!lastText.endsWith('?') || countFrenchWords(lastText) > 12)) {
+      issues.push({
+        sceneIndex: lastScene.index,
+        code: 'MISSING_FINAL_QUESTION',
+        severity: 'warning',
+        message: 'La dernière réplique devrait être une question courte au public (<= 12 mots, terminée par « ? »).',
       });
     }
   }
