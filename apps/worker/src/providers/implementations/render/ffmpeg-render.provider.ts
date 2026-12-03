@@ -17,6 +17,8 @@ import {
   EndingCtaBanner,
   mergeFrenchPunctuationTokens,
 } from './ass-subtitle.builder';
+import { synthesizeMoodBgm } from './bgm-synthesizer';
+import { detectSpeechWindow } from '../../../qa/clip-qa';
 
 const execFileAsync = promisify(execFile);
 
@@ -195,22 +197,39 @@ export class FfmpegRenderProvider implements IRenderProvider {
     let cumulativeMs = 0;
     let lastSceneStartMs = 0;
 
-    // 1. Normalize each scene clip + audio (supports both TTS sync and Native Lip-Sync Video Audio!)
+    // 1. Normalize each scene clip + audio (supports TTS, Hybrid Lip-Sync TTS, STS, and Native Audio + FADE_BLACK!)
+    let prevEndedWithFadeBlack = false;
     for (let idx = 0; idx < req.scenes.length; idx++) {
       const scene = req.scenes[idx];
       const clipDurationMs = await probeMediaDurationMs(scene.videoPath);
-      const clipHasNativeAudio = scene.useNativeAudio ? await hasAudioStream(scene.videoPath) : false;
+      const clipHasNativeAudio =
+        scene.useNativeAudio || scene.useHybridVoiceOverlay
+          ? await hasAudioStream(scene.videoPath)
+          : false;
 
       const normClip = join(workDir, `norm_scene_${scene.order}.mp4`);
       const normAudio = join(workDir, `norm_audio_${scene.order}.wav`);
 
+      const fadeBlackOut = scene.transitionOut === 'FADE_BLACK';
+      const fadeInFilter = prevEndedWithFadeBlack ? ',fade=t=in:st=0:d=0.30' : '';
+
       let sceneDurationMs: number;
       let sceneWords: WordTimestamp[] = scene.words || [];
 
-      if (clipHasNativeAudio) {
-        // NATIVE_VIDEO mode: keep exact clip speed (1.0x) so lip-sync stays 100% locked!
-        sceneDurationMs = clipDurationMs;
+      if (scene.useHybridVoiceOverlay && scene.audioPath && scene.audioDurationMs) {
+        // HYBRID_LIPSYNC_TTS: keep 1.0x AI video lip-sync speed, align fixed character TTS onto active speech window!
+        sceneDurationMs = Math.max(clipDurationMs, scene.audioDurationMs + 250);
         const targetSec = Math.max(0.5, sceneDurationMs / 1000);
+        const clipSec = Math.max(0.5, clipDurationMs / 1000);
+        const videoRatio = targetSec / clipSec;
+        const fadeOutFilter =
+          fadeBlackOut && targetSec > 0.8
+            ? `,fade=t=out:st=${(targetSec - 0.35).toFixed(3)}:d=0.35`
+            : '';
+
+        const vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920${
+          videoRatio > 1.02 && videoRatio <= 1.35 ? `,setpts=${videoRatio.toFixed(4)}*PTS` : ''
+        },fps=30${fadeInFilter}${fadeOutFilter},format=yuv420p`;
 
         await execFileAsync(
           'ffmpeg',
@@ -224,7 +243,7 @@ export class FfmpegRenderProvider implements IRenderProvider {
             targetSec.toFixed(3),
             '-an',
             '-vf',
-            'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p',
+            vf,
             '-c:v',
             'libx264',
             '-preset',
@@ -238,7 +257,18 @@ export class FfmpegRenderProvider implements IRenderProvider {
           { timeout: 180_000 },
         );
 
-        // Extract and normalize the native lip-synced audio track
+        const speechWin = clipHasNativeAudio
+          ? await detectSpeechWindow(scene.videoPath)
+          : { speechStartMs: 120, speechEndMs: Math.max(600, sceneDurationMs - 120) };
+        const windowSpanMs = Math.max(500, speechWin.speechEndMs - speechWin.speechStartMs);
+        const rawTempo = scene.audioDurationMs / windowSpanMs;
+        const tempo = Math.max(0.86, Math.min(1.18, rawTempo));
+        const delayMs = Math.max(0, Math.min(600, speechWin.speechStartMs));
+        const afadeOut =
+          fadeBlackOut && targetSec > 0.8
+            ? `,afade=t=out:st=${(targetSec - 0.35).toFixed(3)}:d=0.35`
+            : '';
+
         await execFileAsync(
           'ffmpeg',
           [
@@ -246,8 +276,9 @@ export class FfmpegRenderProvider implements IRenderProvider {
             '-loglevel',
             'warning',
             '-i',
-            scene.videoPath,
-            '-vn',
+            scene.audioPath,
+            '-af',
+            `atempo=${tempo.toFixed(3)},adelay=${delayMs}|${delayMs},apad=whole_dur=${targetSec.toFixed(3)}${afadeOut}`,
             '-ar',
             '48000',
             '-ac',
@@ -259,7 +290,73 @@ export class FfmpegRenderProvider implements IRenderProvider {
           { timeout: 60_000 },
         );
 
-        // Align dialogue text proportionally across the spoken native clip duration
+        sceneWords = (scene.words || []).map((w) => ({
+          word: w.word,
+          startMs: delayMs + Math.round(w.startMs / tempo),
+          endMs: delayMs + Math.round(w.endMs / tempo),
+        }));
+      } else if (clipHasNativeAudio && scene.useNativeAudio) {
+        // NATIVE_VIDEO / NATIVE_LIPSYNC_STS mode: keep exact clip speed (1.0x) so lip-sync stays 100% locked!
+        sceneDurationMs = clipDurationMs;
+        const targetSec = Math.max(0.5, sceneDurationMs / 1000);
+        const fadeOutFilter =
+          fadeBlackOut && targetSec > 0.8
+            ? `,fade=t=out:st=${(targetSec - 0.35).toFixed(3)}:d=0.35`
+            : '';
+        const afadeOut =
+          fadeBlackOut && targetSec > 0.8
+            ? `,afade=t=out:st=${(targetSec - 0.35).toFixed(3)}:d=0.35`
+            : '';
+
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            '-loglevel',
+            'warning',
+            '-i',
+            scene.videoPath,
+            '-t',
+            targetSec.toFixed(3),
+            '-an',
+            '-vf',
+            `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30${fadeInFilter}${fadeOutFilter},format=yuv420p`,
+            '-c:v',
+            'libx264',
+            '-preset',
+            'ultrafast',
+            '-crf',
+            '18',
+            '-pix_fmt',
+            'yuv420p',
+            normClip,
+          ],
+          { timeout: 180_000 },
+        );
+
+        // If STS converted audio is provided in scene.audioPath, use it; otherwise extract native audio
+        const audioSource = scene.audioPath && existsSync(scene.audioPath) ? scene.audioPath : scene.videoPath;
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            '-loglevel',
+            'warning',
+            '-i',
+            audioSource,
+            '-vn',
+            ...(afadeOut ? ['-af', afadeOut.slice(1)] : []),
+            '-ar',
+            '48000',
+            '-ac',
+            '2',
+            '-t',
+            targetSec.toFixed(3),
+            normAudio,
+          ],
+          { timeout: 60_000 },
+        );
+
         const spokenText =
           scene.dialogues && scene.dialogues.length > 0
             ? scene.dialogues.map((d) => d.line_fr.trim()).filter(Boolean).join(' ')
@@ -276,18 +373,26 @@ export class FfmpegRenderProvider implements IRenderProvider {
         const targetSec = Math.max(0.5, sceneDurationMs / 1000);
         const clipSec = Math.max(0.5, clipDurationMs / 1000);
         const ratio = targetSec / clipSec;
+        const fadeOutFilter =
+          fadeBlackOut && targetSec > 0.8
+            ? `,fade=t=out:st=${(targetSec - 0.35).toFixed(3)}:d=0.35`
+            : '';
+        const afadeOut =
+          fadeBlackOut && targetSec > 0.8
+            ? `,afade=t=out:st=${(targetSec - 0.35).toFixed(3)}:d=0.35`
+            : '';
 
         let vf: string;
         const inputArgs: string[] = [];
         if (ratio >= 0.75 && ratio <= 1.35) {
-          vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setpts=${ratio.toFixed(4)}*PTS,fps=30,format=yuv420p`;
+          vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setpts=${ratio.toFixed(4)}*PTS,fps=30${fadeInFilter}${fadeOutFilter},format=yuv420p`;
           inputArgs.push('-i', scene.videoPath);
         } else if (clipSec < targetSec) {
           inputArgs.push('-stream_loop', '-1', '-i', scene.videoPath);
-          vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p`;
+          vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30${fadeInFilter}${fadeOutFilter},format=yuv420p`;
         } else {
           inputArgs.push('-i', scene.videoPath);
-          vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p`;
+          vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30${fadeInFilter}${fadeOutFilter},format=yuv420p`;
         }
 
         await execFileAsync(
@@ -323,6 +428,7 @@ export class FfmpegRenderProvider implements IRenderProvider {
             'warning',
             '-i',
             scene.audioPath,
+            ...(afadeOut ? ['-af', afadeOut.slice(1)] : []),
             '-ar',
             '48000',
             '-ac',
@@ -334,6 +440,8 @@ export class FfmpegRenderProvider implements IRenderProvider {
           { timeout: 60_000 },
         );
       }
+
+      prevEndedWithFadeBlack = fadeBlackOut;
 
       normalizedClips.push(normClip);
       normalizedAudios.push(normAudio);
@@ -402,30 +510,11 @@ export class FfmpegRenderProvider implements IRenderProvider {
     const assContent = buildTikTokAssSubtitles(globalWords, req.subtitleStyle, endingCta);
     writeFileSync(join(workDir, 'subtitles.ass'), assContent, 'utf8');
 
-    // 4. Prepare background music (uploaded track OR subtle generated ambient pad)
+    // 4. Prepare background music (uploaded track OR emotional harmonic score matching bgmMood)
     const totalSec = Math.max(1, cumulativeMs / 1000);
     let musicInput = req.musicPath;
     if (!musicInput || !existsSync(musicInput)) {
-      const synthMusic = join(workDir, 'ambient_pad.wav');
-      await execFileAsync(
-        'ffmpeg',
-        [
-          '-y',
-          '-loglevel',
-          'warning',
-          '-f',
-          'lavfi',
-          '-i',
-          `anoisesrc=color=pink:amplitude=0.04:d=${totalSec.toFixed(2)},lowpass=f=320`,
-          '-ar',
-          '48000',
-          '-ac',
-          '2',
-          synthMusic,
-        ],
-        { timeout: 60_000 },
-      );
-      musicInput = synthMusic;
+      musicInput = await synthesizeMoodBgm(workDir, totalSec, req.bgmMood || 'DRAMATIC_PIANO');
     }
 
     // 5. Final mix: burn ASS subtitles + duck music at musicVolumeDb under voice/dialogue

@@ -32,8 +32,70 @@ export const STAGE_LABELS: Record<PipelineStage, { number: number; title: string
 export const ProjectFormatEnum = z.enum(['FACELESS_NARRATION', 'ANIMATED_SHORT']);
 export type ProjectFormat = z.infer<typeof ProjectFormatEnum>;
 
-export const ProjectAudioModeEnum = z.enum(['SINGLE_TTS', 'MULTI_VOICE_TTS', 'NATIVE_VIDEO']);
+export const ProjectAudioModeEnum = z.enum([
+  'SINGLE_TTS',
+  'MULTI_VOICE_TTS',
+  'NATIVE_VIDEO',
+  'HYBRID_LIPSYNC_TTS',
+  'NATIVE_LIPSYNC_STS',
+]);
 export type ProjectAudioMode = z.infer<typeof ProjectAudioModeEnum>;
+
+export const ViralFormulaEnum = z.enum([
+  'CLASSIC_DRAMA',
+  'FOREHEAD_COUNTER',
+  'COMPLEX_TRANSFORMATION',
+  'ENCHANTED_ROYAL_TEST',
+]);
+export type ViralFormula = z.infer<typeof ViralFormulaEnum>;
+
+export const BgmMoodEnum = z.enum([
+  'AUTO',
+  'DRAMATIC_PIANO',
+  'FAIRY_WONDER',
+  'SUSPENSE_PAD',
+  'LIGHT_PLUCK',
+]);
+export type BgmMood = z.infer<typeof BgmMoodEnum>;
+
+export const ShotTypeEnum = z.enum([
+  'MCU_SPEAKER',
+  'TWO_SHOT',
+  'WIDE_ESTABLISHING',
+  'ACTION_INSERT',
+]);
+export type ShotType = z.infer<typeof ShotTypeEnum>;
+
+function normalizeShotType(val: unknown): ShotType {
+  if (typeof val !== 'string') return 'MCU_SPEAKER';
+  const u = val.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (ShotTypeEnum.safeParse(u).success) return u as ShotType;
+  if (u.includes('INSERT') || u.includes('DETAIL') || u.includes('PROP') || u.includes('HAND')) {
+    return 'ACTION_INSERT';
+  }
+  if (u.includes('TWO') || u.includes('DUO') || u.includes('PAIR')) return 'TWO_SHOT';
+  if (u.includes('WIDE') || u.includes('ESTAB') || u.includes('GROUP')) return 'WIDE_ESTABLISHING';
+  return 'MCU_SPEAKER';
+}
+
+export const ResilientShotTypeSchema = z.preprocess(normalizeShotType, ShotTypeEnum);
+
+export const SceneTransitionEnum = z.enum(['CUT', 'FADE_BLACK', 'DISSOLVE']);
+export type SceneTransition = z.infer<typeof SceneTransitionEnum>;
+
+function normalizeSceneTransition(val: unknown): SceneTransition {
+  if (typeof val !== 'string') return 'CUT';
+  const u = val.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (SceneTransitionEnum.safeParse(u).success) return u as SceneTransition;
+  if (u.includes('BLACK') || u.includes('FADE')) return 'FADE_BLACK';
+  if (u.includes('DISSOLVE') || u.includes('CROSS')) return 'DISSOLVE';
+  return 'CUT';
+}
+
+export const ResilientSceneTransitionSchema = z.preprocess(
+  normalizeSceneTransition,
+  SceneTransitionEnum,
+);
 
 export const DialogueLineSchema = z.object({
   speaker: z.string().min(1),
@@ -90,6 +152,7 @@ export const CharacterProposalSchema = z.object({
   visual_description_en: z.string().min(5),
   portrait_prompt_en: z.string().min(5),
   consistency_tokens_en: z.string().min(3),
+  vocal_profile_en: z.string().optional().default(''),
   voice_id: z.string().optional().default('fr-FR-HenriNeural'),
   is_primary: z.boolean().optional().default(false),
 });
@@ -99,13 +162,16 @@ export type CharacterProposal = z.infer<typeof CharacterProposalSchema>;
 export const SceneDraftSchema = z.object({
   index: z.coerce.number().int().min(1),
   beat: ResilientNarrativeBeatSchema.default('TENSION'),
+  shot_type: ResilientShotTypeSchema.default('MCU_SPEAKER'),
   narration_fr: z.string().optional().default(''),
-  estimated_duration: z.coerce.number().min(0.5).max(15).default(4.5),
+  estimated_duration: z.coerce.number().min(1.5).max(12).default(4.0),
   image_prompt_en: z.string().min(5),
   motion_prompt_en: z.string().optional().default('Subtle cinematic camera motion'),
   characters_in_scene: z.array(z.string()).optional().default([]),
   dialogues: z.array(DialogueLineSchema).optional().default([]),
   sfx_en: z.string().optional().default(''),
+  character_state_override_en: z.string().optional().default(''),
+  transition_out: ResilientSceneTransitionSchema.default('CUT'),
   continue_from_previous: z.boolean().optional().default(false),
 });
 
@@ -118,6 +184,7 @@ export const StructuredStoryboardSchema = z.object({
   visual_bible_en: VisualBibleSchema,
   signature_prop_en: z.string().optional().default(''),
   ending_cta_fr: z.string().optional().default(''),
+  bgm_mood: BgmMoodEnum.optional().default('DRAMATIC_PIANO'),
   cast_plan: z.array(CharacterProposalSchema).optional().default([]),
   scenes: z.array(SceneDraftSchema).min(4).max(30),
 });

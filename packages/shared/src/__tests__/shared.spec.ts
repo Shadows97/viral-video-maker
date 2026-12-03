@@ -124,8 +124,69 @@ describe('@virale/shared storyboard, routing & stage gates', () => {
 
   it('strips French accents for English character sheet prompts and exposes style presets', () => {
     expect(stripFrenchAccents('Maître Glaçon & Cédric — Éloïse')).toBe('Maitre Glacon & Cedric — Eloise');
-    expect(CHARACTER_STYLE_PRESETS.length).toBeGreaterThanOrEqual(10);
+    expect(CHARACTER_STYLE_PRESETS.length).toBeGreaterThanOrEqual(13);
+    expect(getCharacterStylePreset('FRUITS_SOCIAL_COUNTER').badge).toContain('dramafruit');
+    expect(getCharacterStylePreset('CRYSTAL_GEMS_3D').artDirectionEn).toContain('topaz');
     expect(getCharacterStylePreset('FRUITS_STEAMPUNK_SKY').previewImage).toBe('/styles/fruits-steampunk.jpg');
     expect(getCharacterStylePreset('FRUITS_DARK_FANTASY').artDirectionEn).toContain('durian');
+  });
+
+  it('lints storyboards deterministically for inverted speakers, missing characters and forbidden camera moves', async () => {
+    const { lintStoryboard } = await import('../validation/storyboard-lint');
+    const faulty = StructuredStoryboardSchema.parse({
+      title_fr: 'Test Lint',
+      visual_bible_en: {
+        art_style: '3D Pixar',
+        color_palette: 'Warm',
+        lighting: 'Cinematic',
+        character_sheet: 'Clara and Victor',
+        environment_rules: 'Bakery',
+      },
+      scenes: [
+        {
+          index: 1,
+          beat: 'HOOK',
+          shot_type: 'MCU_SPEAKER',
+          narration_fr: 'Victor, tu as perdu !',
+          estimated_duration: 4,
+          image_prompt_en: 'Medium shot of Victor',
+          motion_prompt_en: 'Fast whip pan to door',
+          characters_in_scene: ['Clara'],
+          dialogues: [{ speaker: 'Victor', line_fr: 'Victor, tu as perdu !', emotion: 'angry' }],
+        },
+        {
+          index: 2,
+          beat: 'OPEN_LOOP',
+          narration_fr: 'Je vais tout expliquer.',
+          estimated_duration: 4,
+          image_prompt_en: 'Medium shot of Clara',
+          characters_in_scene: ['Clara'],
+          dialogues: [{ speaker: 'Clara', line_fr: 'Je vais tout expliquer.', emotion: 'calm' }],
+        },
+        {
+          index: 3,
+          beat: 'TENSION',
+          narration_fr: 'Regarde ce contrat.',
+          estimated_duration: 4,
+          image_prompt_en: 'Medium shot of Clara',
+          characters_in_scene: ['Clara'],
+          dialogues: [{ speaker: 'Clara', line_fr: 'Regarde ce contrat.', emotion: 'serious' }],
+        },
+        {
+          index: 4,
+          beat: 'CLIFFHANGER',
+          narration_fr: 'Ce n’est que le début !',
+          estimated_duration: 4,
+          image_prompt_en: 'Medium shot of Clara',
+          characters_in_scene: ['Clara'],
+          dialogues: [{ speaker: 'Clara', line_fr: 'Ce n’est que le début !', emotion: 'intense' }],
+        },
+      ],
+    });
+    const issues = lintStoryboard(faulty);
+    const codes = issues.map((i) => i.code);
+    expect(codes).toContain('SPEAKER_NOT_IN_SCENE');
+    expect(codes).toContain('INVERTED_SPEAKER_OR_SELF_THIRD_PERSON');
+    expect(codes).toContain('FORBIDDEN_CAMERA_MOVE');
   });
 });

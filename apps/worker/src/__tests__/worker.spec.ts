@@ -7,8 +7,10 @@ import { promisify } from 'util';
 import { DEFAULT_SUBTITLE_STYLE } from '@virale/shared';
 import { ProviderRegistry } from '../providers/provider-registry';
 import { buildTikTokAssSubtitles } from '../providers/implementations/render/ass-subtitle.builder';
+import { synthesizeMoodBgm } from '../providers/implementations/render/bgm-synthesizer';
 import { FfmpegKenBurnsVideoProvider } from '../providers/implementations/ffmpeg/ken-burns-video.provider';
 import { FfmpegRenderProvider } from '../providers/implementations/render/ffmpeg-render.provider';
+import { detectInternalSceneCuts } from '../qa/clip-qa';
 import { HttpStatusError, withRetry } from '../utils/retry';
 
 const execFileAsync = promisify(execFile);
@@ -63,14 +65,28 @@ describe('ASS Dynamic Subtitles Builder', () => {
     expect(ass).toContain('SECRET.');
   });
 
-  it('includes a top CTA banner on the final scene when endingCta is provided', () => {
+  it('includes a top CTA banner on the final scene when ctaPosition is TOP_SCENE', () => {
     const ass = buildTikTokAssSubtitles(
       [{ word: 'Ensemble.', startMs: 4000, endMs: 5000 }],
-      DEFAULT_SUBTITLE_STYLE,
+      { ...DEFAULT_SUBTITLE_STYLE, ctaPosition: 'TOP_SCENE' },
       { text: 'Abonne-toi pour la suite', startMs: 3500, endMs: 5500 },
     );
     expect(ass).toContain('Style: TopCta,');
     expect(ass).toContain('TopCta,,0,0,0,,ABONNE-TOI POUR LA SUITE');
+  });
+
+  it('renders 1-word white pop-scale subtitles and centered ending CTA over the final 1.9s by default', () => {
+    const ass = buildTikTokAssSubtitles(
+      [
+        { word: 'Personne', startMs: 0, endMs: 450 },
+        { word: 'ne', startMs: 450, endMs: 700 },
+      ],
+      { ...DEFAULT_SUBTITLE_STYLE, wordsPerGroup: 1, uppercase: true, ctaPosition: 'CENTER_END' },
+      { text: 'Abonne-toi pour la partie 2', startMs: 1000, endMs: 4500 },
+    );
+    expect(ass).toContain('{\\fscx106\\fscy106}PERSONNE');
+    expect(ass).toContain('{\\fscx106\\fscy106}NE');
+    expect(ass).toContain('Dialogue: 1,0:00:02.60,0:00:04.50,CenterCta,,0,0,0,,Abonne-toi pour la partie 2');
   });
 
   it('merges standalone French spaced punctuation (! and ?) onto preceding words without orphan leading punctuation', () => {
@@ -317,8 +333,86 @@ describe('FFmpeg Ken Burns, Timeline Render & Thumbnail Overlay (Integration)', 
         scene1Thumb,
       ]);
       expect(thumbProbe.trim()).toBe('1080,1920');
+
+      // 6. Test emotional BGM synthesizer (DRAMATIC_PIANO)
+      const bgmPath = await synthesizeMoodBgm(workDir, 4, 'DRAMATIC_PIANO');
+      expect(existsSync(bgmPath)).toBe(true);
+      expect(statSync(bgmPath).size).toBeGreaterThan(20_000);
+
+      // 7. Test FFmpeg scene-cut detector (smooth clip = 0 cuts, hard 2-color jump = >= 1 cut)
+      const smoothClip = join(workDir, 'smooth.mp4');
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0x223344:s=360x640:d=2:r=24',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        smoothClip,
+      ]);
+      const smoothCuts = await detectInternalSceneCuts(smoothClip, 2000);
+      expect(smoothCuts).toEqual([]);
+
+      const jumpedClip = join(workDir, 'jumped.mp4');
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0xFF0000:s=360x640:d=1.2:r=24',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0x00FF00:s=360x640:d=1.2:r=24',
+        '-filter_complex',
+        '[0:v][1:v]concat=n=2:v=1:a=0[v]',
+        '-map',
+        '[v]',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        jumpedClip,
+      ]);
+      const jumpedCuts = await detectInternalSceneCuts(jumpedClip, 2400, 0.35);
+      expect(jumpedCuts.length).toBeGreaterThanOrEqual(1);
+
+      // 8. Test FADE_BLACK transition + DRAMATIC_PIANO auto-BGM render
+      const fadeFinal = join(workDir, 'fade_final.mp4');
+      const fadeRendered = await renderer.renderTimeline({
+        audioMode: 'MULTI_VOICE_TTS',
+        bgmMood: 'DRAMATIC_PIANO',
+        scenes: [
+          {
+            order: 1,
+            videoPath: clip1Path,
+            audioPath: audio1,
+            audioDurationMs: 2000,
+            transitionOut: 'FADE_BLACK',
+            words: [{ word: 'Transition', startMs: 0, endMs: 1800 }],
+          },
+          {
+            order: 2,
+            videoPath: clip2Path,
+            audioPath: audio2,
+            audioDurationMs: 2000,
+            transitionOut: 'CUT',
+            words: [{ word: 'Finale.', startMs: 0, endMs: 1800 }],
+          },
+        ],
+        musicVolumeDb: -18,
+        transition: 'cut',
+        subtitleStyle: DEFAULT_SUBTITLE_STYLE,
+        outputPath: fadeFinal,
+        workDir,
+      });
+      expect(existsSync(fadeFinal)).toBe(true);
+      expect(fadeRendered.data.durationMs).toBeGreaterThanOrEqual(3500);
     } finally {
       rmSync(workDir, { recursive: true, force: true });
     }
-  }, 60_000);
+  }, 90_000);
 });

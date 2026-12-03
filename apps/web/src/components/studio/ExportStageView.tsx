@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   CheckCircle2,
   Download,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Type,
 } from 'lucide-react';
+import { BgmMood, DEFAULT_SUBTITLE_STYLE } from '@virale/shared';
 import { apiFetch, mediaUrl, MusicAssetDto, ProjectDetailDto, ThumbnailOptionDto } from '@/lib/api';
 
 interface ExportStageViewProps {
@@ -21,12 +23,14 @@ interface ExportStageViewProps {
 }
 
 export function ExportStageView({ project, musicAssets, onRefresh }: ExportStageViewProps) {
+  const router = useRouter();
   const [busyRender, setBusyRender] = useState(false);
   const [busyThumb, setBusyThumb] = useState(false);
+  const [busySequel, setBusySequel] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [endingCta, setEndingCta] = useState(project.endingCtaText || '');
   const [scene1Title, setScene1Title] = useState(project.title);
-  const [scene1Badge, setScene1Badge] = useState('PARTIE 1');
+  const [scene1Badge, setScene1Badge] = useState(`PARTIE ${project.episodeNumber ?? 1}`);
   const [scene1Order, setScene1Order] = useState(1);
   const [thumbDrafts, setThumbDrafts] = useState<
     Record<string, { hookTextFr?: string; visualPromptEn?: string; showTextOverlay?: boolean }>
@@ -35,6 +39,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
   const isRendering = project.status === 'RENDERING';
   const generatingThumbs = project.thumbnails.some((t) => t.status === 'GENERATING');
   const selectedThumb = project.thumbnails.find((t) => t.isSelected) || project.thumbnails[0];
+  const activeWordsPerGroup = project.subtitleStyle?.wordsPerGroup ?? DEFAULT_SUBTITLE_STYLE.wordsPerGroup;
 
   async function handleSelectMusic(musicAssetId: string) {
     await apiFetch(`/projects/${project.id}`, {
@@ -42,6 +47,42 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
       body: JSON.stringify({ musicAssetId: musicAssetId || null }),
     });
     await onRefresh();
+  }
+
+  async function handleUpdateBgmMood(bgmMood: BgmMood) {
+    await apiFetch(`/projects/${project.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ bgmMood }),
+    });
+    await onRefresh();
+  }
+
+  async function handleQuickSubtitlePreset(mode: 'ONE_WORD' | 'KARAOKE_3') {
+    const base = project.subtitleStyle || DEFAULT_SUBTITLE_STYLE;
+    const nextStyle =
+      mode === 'ONE_WORD'
+        ? { ...base, wordsPerGroup: 1, marginV: 360, highlightColor: '#FFFFFF', ctaPosition: 'CENTER_END' }
+        : { ...base, wordsPerGroup: 3, marginV: 220, highlightColor: '#FFE600', ctaPosition: 'CENTER_END' };
+    await apiFetch(`/projects/${project.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ subtitleStyle: nextStyle }),
+    });
+    await onRefresh();
+  }
+
+  async function handleCreateSequel() {
+    setBusySequel(true);
+    setError(null);
+    try {
+      const sequel = await apiFetch<{ id: string }>(`/projects/${project.id}/create-sequel`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      router.push(`/projects/${sequel.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setBusySequel(false);
+    }
   }
 
   async function handleUpdateAudioMode(audioMode: string) {
@@ -169,27 +210,78 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                   onChange={(e) => handleUpdateAudioMode(e.target.value)}
                   className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
                 >
-                  <option value="SINGLE_TTS">Voix Off Unique (Edge-TTS)</option>
-                  <option value="MULTI_VOICE_TTS">Multi-Voix par Personnage (Edge-TTS)</option>
-                  <option value="NATIVE_VIDEO">Audio Natif Lip-Sync + SFX des clips IA</option>
+                  <option value="NATIVE_VIDEO">Audio Natif Lip-Sync + SFX (Grok 1.5)</option>
+                  <option value="HYBRID_LIPSYNC_TTS">
+                    Hybrid Lip-Sync + Voix Fixes (Gemini / ElevenLabs / Edge)
+                  </option>
+                  <option value="NATIVE_LIPSYNC_STS">
+                    Native Lip-Sync + ElevenLabs STS 1:1 (Timbre verrouillé)
+                  </option>
+                  <option value="MULTI_VOICE_TTS">Multi-Voix par Personnage (Gemini / ElevenLabs / Edge)</option>
+                  <option value="SINGLE_TTS">Voix Off Unique narrative</option>
                 </select>
               </label>
 
               <label className="block">
-                <span className="mb-1 block text-xs font-medium text-zinc-400">Musique de fond</span>
-                <select
-                  value={project.musicAssetId || ''}
-                  onChange={(e) => handleSelectMusic(e.target.value)}
-                  className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
-                >
-                  <option value="">Ambiance douce générée automatiquement</option>
-                  {musicAssets.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
+                <span className="mb-1 block text-xs font-medium text-zinc-400">
+                  Musique de fond (Upload ou BGM auto)
+                </span>
+                <div className="flex gap-2">
+                  <select
+                    value={project.musicAssetId || ''}
+                    onChange={(e) => handleSelectMusic(e.target.value)}
+                    className="min-w-0 flex-1 rounded-lg border border-studio-border bg-studio-bg px-2.5 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
+                  >
+                    <option value="">BGM émotionnelle auto</option>
+                    {musicAssets.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                  {!project.musicAssetId && (
+                    <select
+                      value={project.bgmMood || 'DRAMATIC_PIANO'}
+                      onChange={(e) => handleUpdateBgmMood(e.target.value as BgmMood)}
+                      className="rounded-lg border border-studio-border bg-studio-bg px-2 py-2 text-xs text-violet-200 focus:border-violet-500 focus:outline-none"
+                    >
+                      <option value="DRAMATIC_PIANO">Piano Dramatique</option>
+                      <option value="FAIRY_WONDER">Harpe Féerique</option>
+                      <option value="SUSPENSE_PAD">Suspense / Tension</option>
+                      <option value="LIGHT_PLUCK">Cordes Douces</option>
+                      <option value="NONE">Silence BGM</option>
+                    </select>
+                  )}
+                </div>
               </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-bg/60 px-3 py-2 text-xs">
+              <span className="font-medium text-zinc-300">Style de sous-titres TikTok :</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleQuickSubtitlePreset('ONE_WORD')}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    activeWordsPerGroup === 1
+                      ? 'bg-violet-600 text-white'
+                      : 'border border-studio-border bg-studio-card text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  1-Mot Viral (Blanc bas)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickSubtitlePreset('KARAOKE_3')}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    activeWordsPerGroup > 1
+                      ? 'bg-violet-600 text-white'
+                      : 'border border-studio-border bg-studio-card text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  Karaoké 3-Mots (Jaune)
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
@@ -256,20 +348,45 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
           </div>
 
           {project.finalVideoKey && (
-            <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-950/25 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-950/25 p-3">
               <div className="text-xs text-emerald-200">
                 <strong>Prêt à publier !</strong>{' '}
                 {project.finalDurationMs ? `${(project.finalDurationMs / 1000).toFixed(1)} s · ` : ''}
                 1080×1920 H.264 / AAC
               </div>
-              <a
-                href={mediaUrl(project.finalVideoKey, `${project.title.replace(/[^a-zA-Z0-9_-]/g, '_')}.mp4`)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
-              >
-                <Download className="h-4 w-4" />
-                Télécharger MP4
-              </a>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={mediaUrl(project.finalVideoKey, `${project.title.replace(/[^a-zA-Z0-9_-]/g, '_')}.mp4`)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+                >
+                  <Download className="h-4 w-4" />
+                  Télécharger MP4
+                </a>
+                {project.projectFormat === 'ANIMATED_SHORT' && (
+                  <button
+                    type="button"
+                    disabled={busySequel}
+                    onClick={handleCreateSequel}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-fuchsia-500/50 bg-fuchsia-600/25 px-3.5 py-2 text-xs font-bold text-fuchsia-200 hover:bg-fuchsia-600/40 disabled:opacity-50"
+                  >
+                    {busySequel ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                    Créer la Partie {(project.episodeNumber ?? 1) + 1} (Suite)
+                  </button>
+                )}
+              </div>
             </div>
+          )}
+
+          {!project.finalVideoKey && project.projectFormat === 'ANIMATED_SHORT' && (
+            <button
+              type="button"
+              disabled={busySequel}
+              onClick={handleCreateSequel}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-fuchsia-500/40 bg-fuchsia-950/20 px-3.5 py-2 text-xs font-semibold text-fuchsia-200 hover:bg-fuchsia-900/30 disabled:opacity-50"
+            >
+              {busySequel ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              Créer directement la Partie {(project.episodeNumber ?? 1) + 1} (cloner casting &amp; planche)
+            </button>
           )}
         </div>
 

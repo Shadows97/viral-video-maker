@@ -13,14 +13,16 @@ import {
   Save,
   SkipForward,
   Sparkles,
+  Upload,
   UserCheck,
   Users,
+  Volume2,
   Wand2,
 } from 'lucide-react';
 import {
+  ALL_VOICE_OPTIONS,
   CHARACTER_STYLE_PRESETS,
   CharacterStyleId,
-  FRENCH_EDGE_VOICES,
   getCharacterStylePreset,
   isUnifiedSheetMode,
 } from '@virale/shared';
@@ -61,6 +63,9 @@ export function CharactersStageView({
       (project.projectFormat === 'ANIMATED_SHORT' ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM'),
   );
   const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({});
+  const [vocalDrafts, setVocalDrafts] = useState<Record<string, string>>({});
+  const [previewingCharId, setPreviewingCharId] = useState<string | null>(null);
+  const [uploadingVoiceCharId, setUploadingVoiceCharId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newChar, setNewChar] = useState({
     name: '',
@@ -239,6 +244,66 @@ export function CharactersStageView({
       body: JSON.stringify({ voiceId }),
     });
     await onRefresh();
+  }
+
+  async function handleVocalProfileSave(charId: string, vocalProfileEn: string) {
+    await apiFetch(`/projects/${project.id}/characters/${charId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ vocalProfileEn }),
+    });
+    await onRefresh();
+  }
+
+  async function handlePreviewVoice(charId: string) {
+    setPreviewingCharId(charId);
+    setError(null);
+    try {
+      await apiFetch(`/projects/${project.id}/characters/${charId}/preview-voice`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      await onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPreviewingCharId(null);
+    }
+  }
+
+  async function handleUploadVoiceSample(charId: string, file?: File | null) {
+    if (!file) return;
+    setUploadingVoiceCharId(charId);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      await apiFetch(`/projects/${project.id}/characters/${charId}/voice-sample`, {
+        method: 'POST',
+        body: form,
+      });
+      await onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUploadingVoiceCharId(null);
+    }
+  }
+
+  function renderVoiceOptgroups() {
+    const groups: Array<{ provider: string; label: string }> = [
+      { provider: 'edge-tts', label: 'Edge-TTS (Gratuit FR)' },
+      { provider: 'google', label: 'Google Gemini TTS (Émotionnel · Clé Google)' },
+      { provider: 'elevenlabs', label: 'ElevenLabs (Ultra-réaliste · Clé ElevenLabs)' },
+    ];
+    return groups.map((g) => (
+      <optgroup key={g.provider} label={g.label}>
+        {ALL_VOICE_OPTIONS.filter((v) => v.provider === g.provider).map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.label}
+          </option>
+        ))}
+      </optgroup>
+    ));
   }
 
   async function handleToggleInCast(charId: string) {
@@ -611,26 +676,65 @@ export function CharactersStageView({
             {isAnimatedShort && project.characters.length > 0 && (
               <div className="border-t border-studio-border pt-4">
                 <div className="mb-2 text-xs font-bold text-zinc-300">
-                  Voix FR assignées aux personnages (si vous utilisez le mode Multi-Voix Edge-TTS)
+                  Voix &amp; Timbres assignés (Gemini TTS, ElevenLabs, Edge-TTS ou extrait MP3/WAV)
                 </div>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   {project.characters.map((char) => (
                     <div
                       key={char.id}
-                      className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs"
+                      className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-studio-border bg-studio-bg p-2.5 text-xs"
                     >
-                      <span className="truncate font-semibold text-white">{char.name}</span>
-                      <select
-                        value={char.voiceId || 'fr-FR-HenriNeural'}
-                        onChange={(e) => handleVoiceChange(char.id, e.target.value)}
-                        className="max-w-[58%] truncate rounded border border-studio-border bg-studio-panel px-2 py-1 text-[11px] text-zinc-200"
-                      >
-                        {FRENCH_EDGE_VOICES.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.label}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="flex min-w-0 items-center justify-between gap-2">
+                        <span className="truncate font-semibold text-white">{char.name}</span>
+                        <select
+                          value={char.voiceId || 'fr-FR-HenriNeural'}
+                          onChange={(e) => handleVoiceChange(char.id, e.target.value)}
+                          className="max-w-[60%] truncate rounded border border-studio-border bg-studio-panel px-2 py-1 text-[11px] text-zinc-200"
+                        >
+                          {renderVoiceOptgroups()}
+                        </select>
+                      </div>
+                      <input
+                        value={vocalDrafts[char.id] ?? char.vocalProfileEn ?? ''}
+                        onChange={(e) =>
+                          setVocalDrafts((prev) => ({ ...prev, [char.id]: e.target.value }))
+                        }
+                        onBlur={(e) => handleVocalProfileSave(char.id, e.target.value)}
+                        placeholder="Timbre / émotion vocale EN (ex: warm 22yo French female soprano)"
+                        className="w-full rounded border border-studio-border/70 bg-studio-panel px-2 py-1 text-[10px] text-zinc-300 placeholder:text-zinc-500"
+                      />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={previewingCharId === char.id}
+                          onClick={() => handlePreviewVoice(char.id)}
+                          className="inline-flex items-center gap-1 rounded border border-violet-500/40 bg-violet-950/30 px-2 py-1 text-[10px] font-semibold text-violet-200 hover:bg-violet-900/40 disabled:opacity-50"
+                        >
+                          {previewingCharId === char.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Volume2 className="h-3 w-3" />
+                          )}
+                          Écouter
+                        </button>
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-studio-border bg-studio-panel px-2 py-1 text-[10px] font-semibold text-zinc-300 hover:border-fuchsia-500">
+                          {uploadingVoiceCharId === char.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Upload className="h-3 w-3" />
+                          )}
+                          Importer .mp3/.wav
+                          <input
+                            type="file"
+                            accept=".mp3,.wav,audio/*"
+                            className="hidden"
+                            onChange={(e) => handleUploadVoiceSample(char.id, e.target.files?.[0])}
+                          />
+                        </label>
+                      </div>
+                      {char.voiceSampleKey && (
+                        <audio controls src={mediaUrl(char.voiceSampleKey)} className="h-7 w-full" />
+                      )}
                     </div>
                   ))}
                 </div>
@@ -749,11 +853,7 @@ export function CharactersStageView({
                 onChange={(e) => setNewChar((c) => ({ ...c, voiceId: e.target.value }))}
                 className="rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white"
               >
-                {FRENCH_EDGE_VOICES.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.label}
-                  </option>
-                ))}
+                {renderVoiceOptgroups()}
               </select>
               <textarea
                 required
@@ -835,17 +935,56 @@ export function CharactersStageView({
                     </div>
 
                     {isAnimatedShort && (
-                      <select
-                        value={char.voiceId || 'fr-FR-HenriNeural'}
-                        onChange={(e) => handleVoiceChange(char.id, e.target.value)}
-                        className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1.5 text-xs text-white"
-                      >
-                        {FRENCH_EDGE_VOICES.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.label}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="space-y-1.5 rounded-xl border border-studio-border/80 bg-studio-bg/60 p-2.5">
+                        <select
+                          value={char.voiceId || 'fr-FR-HenriNeural'}
+                          onChange={(e) => handleVoiceChange(char.id, e.target.value)}
+                          className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1.5 text-xs text-white"
+                        >
+                          {renderVoiceOptgroups()}
+                        </select>
+                        <input
+                          value={vocalDrafts[char.id] ?? char.vocalProfileEn ?? ''}
+                          onChange={(e) =>
+                            setVocalDrafts((prev) => ({ ...prev, [char.id]: e.target.value }))
+                          }
+                          onBlur={(e) => handleVocalProfileSave(char.id, e.target.value)}
+                          placeholder="Timbre vocal EN (ex: trembling 22yo soprano)"
+                          className="w-full rounded-lg border border-studio-border/70 bg-studio-panel px-2 py-1 text-[11px] text-zinc-300"
+                        />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={previewingCharId === char.id}
+                            onClick={() => handlePreviewVoice(char.id)}
+                            className="inline-flex items-center gap-1 rounded border border-violet-500/40 bg-violet-950/30 px-2 py-1 text-[10px] font-semibold text-violet-200 hover:bg-violet-900/40 disabled:opacity-50"
+                          >
+                            {previewingCharId === char.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Volume2 className="h-3 w-3" />
+                            )}
+                            Écouter
+                          </button>
+                          <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-studio-border bg-studio-panel px-2 py-1 text-[10px] font-semibold text-zinc-300 hover:border-fuchsia-500">
+                            {uploadingVoiceCharId === char.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Upload className="h-3 w-3" />
+                            )}
+                            Importer .mp3/.wav
+                            <input
+                              type="file"
+                              accept=".mp3,.wav,audio/*"
+                              className="hidden"
+                              onChange={(e) => handleUploadVoiceSample(char.id, e.target.files?.[0])}
+                            />
+                          </label>
+                        </div>
+                        {char.voiceSampleKey && (
+                          <audio controls src={mediaUrl(char.voiceSampleKey)} className="h-7 w-full" />
+                        )}
+                      </div>
                     )}
 
                     <textarea

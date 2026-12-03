@@ -109,6 +109,7 @@ ScaledBorderAndShadow: yes
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: TikTok,${style.fontName},${style.fontSize},${primaryAss},${highlightAss},${outlineAss},&H80000000,-1,0,0,0,100,100,0,0,1,${style.outlineWidth},3,2,70,70,${style.marginV},1
 Style: TopCta,${style.fontName},48,${highlightAss},${highlightAss},&HB8000000,&HB8000000,-1,0,0,0,100,100,1,0,3,14,0,8,60,60,65,1
+Style: CenterCta,${style.fontName},58,&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0.5,0,1,6,3,5,80,80,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -119,7 +120,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   if (words.length > 0) {
     const groups: WordTimestamp[][] = [];
     let current: WordTimestamp[] = [];
-    const maxPerGroup = Math.max(1, Math.min(style.wordsPerGroup || 3, 5));
+    const maxPerGroup = Math.max(1, Math.min(style.wordsPerGroup || 1, 5));
 
     for (const w of words) {
       current.push(w);
@@ -146,6 +147,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         const rendered = group
           .map((token, idx) => {
             const display = escapeAssText(style.uppercase ? token.word.toUpperCase() : token.word);
+            // In 1-word punchy @dramafruit mode, render crisp white pop-scale without turning every word yellow;
+            // in multi-word karaoke mode, highlight the active word in yellow!
+            if (group.length === 1) {
+              return `{\\fscx106\\fscy106}${display}`;
+            }
             if (idx === activeIdx) {
               return `{\\c${highlightAss}\\fscx108\\fscy108}${display}{\\c${primaryAss}\\fscx100\\fscy100}`;
             }
@@ -161,10 +167,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   }
 
   if (endingCta && endingCta.text.trim() && endingCta.endMs > endingCta.startMs) {
-    const ctaText = escapeAssText(endingCta.text.trim().toUpperCase());
-    dialogues.push(
-      `Dialogue: 1,${formatAssTime(endingCta.startMs)},${formatAssTime(endingCta.endMs)},TopCta,,0,0,0,,${ctaText}`,
-    );
+    const useCenterEnd = style.ctaPosition !== 'TOP_SCENE';
+    if (useCenterEnd) {
+      // @dramafruit native TikTok CTA: centered during the final ~1.8s in clean white + black stroke
+      const ctaStart = Math.max(endingCta.startMs, endingCta.endMs - 1900);
+      const cleanCta = escapeAssText(endingCta.text.trim());
+      dialogues.push(
+        `Dialogue: 1,${formatAssTime(ctaStart)},${formatAssTime(endingCta.endMs)},CenterCta,,0,0,0,,${cleanCta}`,
+      );
+    } else {
+      const ctaText = escapeAssText(endingCta.text.trim().toUpperCase());
+      dialogues.push(
+        `Dialogue: 1,${formatAssTime(endingCta.startMs)},${formatAssTime(endingCta.endMs)},TopCta,,0,0,0,,${ctaText}`,
+      );
+    }
   }
 
   return header + dialogues.join('\n') + (dialogues.length > 0 ? '\n' : '');

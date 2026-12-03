@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle2, Film, Loader2, RefreshCw, Zap } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Film, Loader2, RefreshCw, ShieldCheck, Zap } from 'lucide-react';
 import { apiFetch, mediaUrl, ProjectDetailDto, SceneDto } from '@/lib/api';
 
 interface VideosStageViewProps {
@@ -14,11 +14,30 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [motionDrafts, setMotionDrafts] = useState<Record<string, string>>({});
+  const [onlyCheckFilter, setOnlyCheckFilter] = useState(false);
 
   const total = project.scenes.length;
   const readyVideos = project.scenes.filter((s) => Boolean(s.videoKey)).length;
   const generatingAny = project.scenes.some((s) => s.status === 'VIDEO_GENERATING');
   const allReady = total > 0 && readyVideos === total;
+  const warnCount = project.scenes.filter(
+    (s) => s.qaStatus === 'WARN' || s.status === 'FAILED',
+  ).length;
+  const displayedScenes = onlyCheckFilter
+    ? project.scenes.filter((s) => s.qaStatus === 'WARN' || s.status === 'FAILED')
+    : project.scenes;
+
+  async function handleUpdateQaConfig(patch: {
+    qaEnabled?: boolean;
+    qaMaxAutoRetries?: number;
+    qaBudgetUsd?: number;
+  }) {
+    await apiFetch(`/projects/${project.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+    await onRefresh();
+  }
 
   async function handleGenerateVideos() {
     setBusy(true);
@@ -82,7 +101,7 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
         <div>
           <h2 className="text-lg font-bold text-white">Étape 5 — Animation Vidéo (Image-to-Video / Ken Burns)</h2>
           <p className="text-sm text-zinc-400">
-            {readyVideos}/{total} clips vidéo prêts. Chaque génération IA est exécutée en arrière-plan (30 s à 2 min par clip) avec bascule Ken Burns automatique en cas de quota atteint.
+            {readyVideos}/{total} clips vidéo prêts. Chaque génération IA est exécutée en arrière-plan (30 s à 2 min par clip) avec audit QA automatique &amp; bascule Ken Burns.
           </p>
         </div>
 
@@ -113,13 +132,70 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
         </div>
       </div>
 
+      {/* Clip QA Auto Settings & Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-studio-border bg-studio-panel/70 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-zinc-200">
+            <input
+              type="checkbox"
+              checked={project.qaEnabled ?? true}
+              onChange={(e) => handleUpdateQaConfig({ qaEnabled: e.target.checked })}
+            />
+            <ShieldCheck className="h-4 w-4 text-emerald-400" />
+            Clip QA Auto (Vision + détection de coupes)
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-zinc-400">
+            Retries max :
+            <select
+              value={project.qaMaxAutoRetries ?? 1}
+              onChange={(e) => handleUpdateQaConfig({ qaMaxAutoRetries: Number(e.target.value) })}
+              className="rounded border border-studio-border bg-studio-bg px-2 py-1 text-zinc-200"
+            >
+              <option value={0}>0 (audit seul)</option>
+              <option value={1}>1 retry auto</option>
+              <option value={2}>2 retries max</option>
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-zinc-400">
+            Plafond QA :
+            <select
+              value={project.qaBudgetUsd ?? 1.5}
+              onChange={(e) => handleUpdateQaConfig({ qaBudgetUsd: Number(e.target.value) })}
+              className="rounded border border-studio-border bg-studio-bg px-2 py-1 text-zinc-200"
+            >
+              <option value={0.75}>0.75 $</option>
+              <option value={1.5}>1.50 $</option>
+              <option value={3.0}>3.00 $</option>
+            </select>
+          </label>
+        </div>
+
+        {warnCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setOnlyCheckFilter((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-bold transition ${
+              onlyCheckFilter
+                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                : 'border-amber-500/40 bg-amber-950/30 text-amber-300 hover:bg-amber-950/50'
+            }`}
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {onlyCheckFilter ? 'Voir tous les clips' : `À vérifier (${warnCount})`}
+          </button>
+        )}
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {project.scenes.map((scene) => {
+        {displayedScenes.map((scene) => {
           const isGen = scene.status === 'VIDEO_GENERATING';
+          const qaScoreStr = typeof scene.qaScore === 'number' ? scene.qaScore.toFixed(1) : null;
           return (
             <div
               key={scene.id}
-              className="flex flex-col overflow-hidden rounded-2xl border border-studio-border bg-studio-panel"
+              className={`flex flex-col overflow-hidden rounded-2xl border bg-studio-panel ${
+                scene.qaStatus === 'WARN' ? 'border-amber-500/50' : 'border-studio-border'
+              }`}
             >
               <div className="relative aspect-[9/16] max-h-[340px] w-full bg-black">
                 {scene.videoKey ? (
@@ -157,11 +233,28 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
 
                 <span className="absolute left-2.5 top-2.5 rounded-md bg-black/80 px-2 py-0.5 text-xs font-bold text-white">
                   #{scene.order} · {scene.videoMode}
+                  {scene.videoAttempts && scene.videoAttempts > 1 ? ` (${scene.videoAttempts}x)` : ''}
                 </span>
+                {scene.qaStatus && scene.qaStatus !== 'PENDING' && scene.qaStatus !== 'SKIPPED' && (
+                  <span
+                    className={`absolute right-2.5 top-2.5 rounded-md px-2 py-0.5 text-[11px] font-bold shadow ${
+                      scene.qaStatus === 'PASSED'
+                        ? 'bg-emerald-500/90 text-zinc-950'
+                        : 'bg-amber-500/90 text-zinc-950'
+                    }`}
+                  >
+                    QA {qaScoreStr ?? '—'}/10
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-1 flex-col gap-2.5 p-3.5">
                 <p className="line-clamp-2 text-xs text-zinc-200">{scene.narrationText}</p>
+                {Array.isArray(scene.qaIssues) && scene.qaIssues.length > 0 && (
+                  <div className="rounded-lg border border-amber-500/30 bg-amber-950/25 px-2.5 py-1.5 text-[11px] text-amber-200">
+                    {scene.qaIssues.slice(0, 2).join(' · ')}
+                  </div>
+                )}
                 <input
                   value={motionDrafts[scene.id] ?? scene.motionPrompt}
                   onChange={(e) =>

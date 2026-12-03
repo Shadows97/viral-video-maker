@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  BgmMoodEnum,
   CharacterSheetModeEnum,
   CharacterStyleIdEnum,
   countFrenchWords,
@@ -12,8 +13,11 @@ import {
   ProjectAudioModeEnum,
   ProjectFormatEnum,
   QUEUE_NAMES,
+  ResilientSceneTransitionSchema,
+  ResilientShotTypeSchema,
   STAGE_ORDER,
   SubtitleStyleSchema,
+  ViralFormulaEnum,
 } from '@virale/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { QueueService } from '../queue/queue.service';
@@ -92,10 +96,16 @@ export class ProjectsService {
     visualStyleHint?: string;
     projectFormat?: string;
     audioMode?: string;
+    viralFormula?: string;
+    bgmMood?: string;
     characterStyleId?: string;
     customStylePrompt?: string;
     signaturePropEn?: string;
     endingCtaText?: string;
+    qaEnabled?: boolean;
+    qaMaxAutoRetries?: number;
+    qaBudgetUsd?: number;
+    qaMinScore?: number;
     presetId?: string;
     routingOverride?: unknown;
   }) {
@@ -112,6 +122,12 @@ export class ProjectsService {
     const audioMode = ProjectAudioModeEnum.safeParse(body.audioMode).success
       ? body.audioMode!
       : defaultAudioMode;
+    const viralFormula = ViralFormulaEnum.safeParse(body.viralFormula).success
+      ? body.viralFormula!
+      : 'CLASSIC_DRAMA';
+    const bgmMood = BgmMoodEnum.safeParse(body.bgmMood).success
+      ? body.bgmMood!
+      : 'DRAMATIC_PIANO';
     const defaultStyle =
       projectFormat === 'ANIMATED_SHORT' ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM';
     const characterStyleId = CharacterStyleIdEnum.safeParse(body.characterStyleId).success
@@ -142,10 +158,23 @@ export class ProjectsService {
         visualStyleHint: body.visualStyleHint?.trim() || null,
         projectFormat,
         audioMode,
+        viralFormula,
+        bgmMood,
+        qaEnabled: body.qaEnabled ?? true,
+        qaMaxAutoRetries:
+          typeof body.qaMaxAutoRetries === 'number'
+            ? Math.max(0, Math.min(2, body.qaMaxAutoRetries))
+            : 1,
+        qaBudgetUsd:
+          typeof body.qaBudgetUsd === 'number' ? Math.max(0.2, body.qaBudgetUsd) : 1.5,
+        qaMinScore:
+          typeof body.qaMinScore === 'number'
+            ? Math.max(4, Math.min(9.5, body.qaMinScore))
+            : 7.0,
         signaturePropEn: body.signaturePropEn?.trim() || null,
         endingCtaText:
           body.endingCtaText?.trim() ||
-          (projectFormat === 'ANIMATED_SHORT' ? 'ABONNE-TOI POUR LA SUITE' : null),
+          (projectFormat === 'ANIMATED_SHORT' ? 'ABONNE-TOI POUR LA PARTIE 2' : null),
         characterSheetMode:
           projectFormat === 'ANIMATED_SHORT' ? 'UNIFIED_SHEET' : 'INDIVIDUAL_PORTRAITS',
         characterStyleId,
@@ -171,6 +200,12 @@ export class ProjectsService {
       title?: string;
       projectFormat?: string;
       audioMode?: string;
+      viralFormula?: string;
+      bgmMood?: string;
+      qaEnabled?: boolean;
+      qaMaxAutoRetries?: number;
+      qaBudgetUsd?: number;
+      qaMinScore?: number;
       signaturePropEn?: string | null;
       endingCtaText?: string | null;
       characterSheetMode?: string;
@@ -195,6 +230,24 @@ export class ProjectsService {
     }
     if (body.audioMode && ProjectAudioModeEnum.safeParse(body.audioMode).success) {
       data.audioMode = body.audioMode;
+    }
+    if (body.viralFormula && ViralFormulaEnum.safeParse(body.viralFormula).success) {
+      data.viralFormula = body.viralFormula;
+    }
+    if (body.bgmMood && BgmMoodEnum.safeParse(body.bgmMood).success) {
+      data.bgmMood = body.bgmMood;
+    }
+    if (typeof body.qaEnabled === 'boolean') {
+      data.qaEnabled = body.qaEnabled;
+    }
+    if (typeof body.qaMaxAutoRetries === 'number') {
+      data.qaMaxAutoRetries = Math.max(0, Math.min(2, Math.round(body.qaMaxAutoRetries)));
+    }
+    if (typeof body.qaBudgetUsd === 'number') {
+      data.qaBudgetUsd = Math.max(0.2, Math.min(10, body.qaBudgetUsd));
+    }
+    if (typeof body.qaMinScore === 'number') {
+      data.qaMinScore = Math.max(4, Math.min(9.5, body.qaMinScore));
     }
     if (body.signaturePropEn !== undefined) {
       data.signaturePropEn = body.signaturePropEn?.trim() || null;
@@ -396,6 +449,9 @@ export class ProjectsService {
       imagePrompt?: string;
       motionPrompt?: string;
       beat?: string;
+      shotType?: string;
+      characterStateOverrideEn?: string | null;
+      transitionOut?: string;
       videoMode?: 'AI' | 'KEN_BURNS';
       estimatedDurationSec?: number;
       charactersInScene?: string[];
@@ -427,6 +483,15 @@ export class ProjectsService {
         ...(typeof body.imagePrompt === 'string' ? { imagePrompt: body.imagePrompt.trim() } : {}),
         ...(typeof body.motionPrompt === 'string' ? { motionPrompt: body.motionPrompt.trim() } : {}),
         ...(typeof body.beat === 'string' ? { beat: body.beat } : {}),
+        ...(typeof body.shotType === 'string'
+          ? { shotType: ResilientShotTypeSchema.parse(body.shotType) }
+          : {}),
+        ...(body.characterStateOverrideEn !== undefined
+          ? { characterStateOverrideEn: body.characterStateOverrideEn?.trim() || null }
+          : {}),
+        ...(typeof body.transitionOut === 'string'
+          ? { transitionOut: ResilientSceneTransitionSchema.parse(body.transitionOut) }
+          : {}),
         ...(body.videoMode === 'AI' || body.videoMode === 'KEN_BURNS'
           ? { videoMode: body.videoMode }
           : {}),
@@ -531,6 +596,7 @@ export class ProjectsService {
       visualDescriptionEn: string;
       portraitPromptEn?: string;
       consistencyTokensEn?: string;
+      vocalProfileEn?: string;
       voiceId?: string;
       isPrimary?: boolean;
     },
@@ -559,6 +625,7 @@ export class ProjectsService {
           body.portraitPromptEn?.trim() ||
           `Vertical 9:16 individual character reference portrait of ${name} (${desc}), strictly in style: ${activeArt}, 15% headroom above head/crown, neutral studio background, no text`,
         consistencyTokensEn: body.consistencyTokensEn?.trim() || desc,
+        vocalProfileEn: body.vocalProfileEn?.trim() || null,
         voiceId: body.voiceId?.trim() || 'fr-FR-HenriNeural',
         isPrimary: Boolean(body.isPrimary),
         isSelected: true,
@@ -583,6 +650,7 @@ export class ProjectsService {
       visualDescriptionEn?: string;
       portraitPromptEn?: string;
       consistencyTokensEn?: string;
+      vocalProfileEn?: string | null;
       voiceId?: string;
       isPrimary?: boolean;
     },
@@ -605,10 +673,155 @@ export class ProjectsService {
         ...(typeof body.consistencyTokensEn === 'string'
           ? { consistencyTokensEn: body.consistencyTokensEn.trim() }
           : {}),
+        ...(body.vocalProfileEn !== undefined
+          ? { vocalProfileEn: body.vocalProfileEn?.trim() || null }
+          : {}),
         ...(typeof body.voiceId === 'string' ? { voiceId: body.voiceId.trim() } : {}),
         ...(typeof body.isPrimary === 'boolean' ? { isPrimary: body.isPrimary } : {}),
       },
     });
+  }
+
+  async uploadCharacterVoiceSample(
+    projectId: string,
+    charId: string,
+    file?: Express.Multer.File,
+  ) {
+    const char = await this.prisma.characterOption.findFirst({ where: { id: charId, projectId } });
+    if (!char) throw new NotFoundException('Personnage introuvable.');
+    if (!file || !file.buffer?.length) {
+      throw new BadRequestException('Fichier audio MP3/WAV requis.');
+    }
+
+    const isWav =
+      file.originalname?.toLowerCase().endsWith('.wav') || file.mimetype?.includes('wav');
+    const ext = isWav ? 'wav' : 'mp3';
+    const key = `projects/${projectId}/characters/${charId}-voice-sample-${Date.now()}.${ext}`;
+    await this.storage.uploadBuffer(key, file.buffer, file.mimetype || 'audio/mpeg');
+
+    const updated = await this.prisma.characterOption.update({
+      where: { id: charId },
+      data: { voiceSampleKey: key },
+    });
+
+    await this.queue.publishProjectEvent({
+      projectId,
+      type: 'CHARACTER_UPDATED',
+      entityId: charId,
+      message: `Extrait vocal importé pour "${char.name}".`,
+    });
+
+    return { character: updated, voiceSampleKey: key };
+  }
+
+  async triggerPreviewCharacterVoice(projectId: string, charId: string, sampleText?: string) {
+    const char = await this.prisma.characterOption.findFirst({ where: { id: charId, projectId } });
+    if (!char) throw new NotFoundException('Personnage introuvable.');
+
+    await this.queue.enqueue(QUEUE_NAMES.AUDIO, 'preview-character-voice', {
+      projectId,
+      characterId: charId,
+      sampleText: sampleText?.trim() || undefined,
+    });
+    return { queued: true, characterId: charId };
+  }
+
+  async createSequelProject(
+    parentId: string,
+    body?: { newHookConcept?: string; title?: string },
+  ) {
+    const parent = await this.prisma.project.findUnique({
+      where: { id: parentId },
+      include: {
+        characters: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+        scenes: { orderBy: { order: 'asc' } },
+      },
+    });
+    if (!parent) throw new NotFoundException(`Projet parent introuvable (${parentId}).`);
+
+    const prevEpisode = parent.episodeNumber ?? 1;
+    const nextEpisode = prevEpisode + 1;
+    const cleanTitle = parent.title.replace(/\s*\(Partie\s*\d+\)\s*$/i, '').trim();
+    const sequelTitle = body?.title?.trim() || `${cleanTitle} (Partie ${nextEpisode})`;
+
+    const tailNarration = parent.scenes
+      .slice(-3)
+      .map((s) => `Scène ${s.order}: ${s.narrationText}`)
+      .join(' ');
+    const previousEpisodeSummary = [
+      `${parent.title} (Partie ${prevEpisode})`,
+      parent.fullScript ? parent.fullScript.slice(0, 400) : '',
+      tailNarration ? `Fin de l'épisode précédent (cliffhanger à résoudre directement) : ${tailNarration}` : '',
+    ]
+      .filter(Boolean)
+      .join(' — ');
+
+    const sourceContent =
+      body?.newHookConcept?.trim() ||
+      `Suite directe de "${cleanTitle}" (Partie ${prevEpisode}). Reprends exactement là où s'arrêtait l'épisode précédent (${tailNarration || parent.sourceContent}) avec un rebondissement fort et les mêmes personnages.`;
+
+    const sequel = await this.prisma.$transaction(async (tx) => {
+      const child = await tx.project.create({
+        data: {
+          title: sequelTitle,
+          niche: parent.niche,
+          sourceContent,
+          sourceUrl: parent.sourceUrl,
+          visualStyleHint: parent.visualStyleHint,
+          projectFormat: parent.projectFormat,
+          audioMode: parent.audioMode,
+          viralFormula: parent.viralFormula,
+          bgmMood: parent.bgmMood,
+          qaEnabled: parent.qaEnabled,
+          qaMaxAutoRetries: parent.qaMaxAutoRetries,
+          qaBudgetUsd: parent.qaBudgetUsd,
+          qaMinScore: parent.qaMinScore,
+          signaturePropEn: parent.signaturePropEn,
+          endingCtaText: `ABONNE-TOI POUR LA PARTIE ${nextEpisode + 1}`,
+          characterSheetMode: parent.characterSheetMode,
+          characterStyleId: parent.characterStyleId,
+          customStylePrompt: parent.customStylePrompt,
+          characterSheetImageKey: parent.characterSheetImageKey,
+          characterSheetPrompt: parent.characterSheetPrompt,
+          visualBible: parent.visualBible ?? undefined,
+          routingOverride: parent.routingOverride ?? undefined,
+          subtitleStyle: parent.subtitleStyle ?? undefined,
+          musicAssetId: parent.musicAssetId,
+          parentProjectId: parent.id,
+          episodeNumber: nextEpisode,
+          previousEpisodeSummary,
+          status: 'DRAFT',
+          currentStage: 'SCRIPT',
+          validatedStages: ['TOPIC'],
+        },
+      });
+
+      if (parent.characters.length > 0) {
+        await tx.characterOption.createMany({
+          data: parent.characters.map((c) => ({
+            projectId: child.id,
+            name: c.name,
+            role: c.role,
+            archetype: c.archetype,
+            visualDescriptionEn: c.visualDescriptionEn,
+            portraitPromptEn: c.portraitPromptEn,
+            consistencyTokensEn: c.consistencyTokensEn,
+            vocalProfileEn: c.vocalProfileEn,
+            voiceId: c.voiceId,
+            voiceSampleKey: c.voiceSampleKey,
+            imageKey: c.imageKey,
+            isPrimary: c.isPrimary,
+            isSelected: c.isSelected,
+            status: c.status,
+          })),
+        });
+      }
+
+      return child;
+    });
+
+    await this.triggerGenerateScript(sequel.id);
+    return this.getProject(sequel.id);
   }
 
   async toggleCharacterInCast(projectId: string, charId: string) {

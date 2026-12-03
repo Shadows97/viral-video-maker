@@ -7,9 +7,10 @@ export const SubtitleStyleSchema = z.object({
   highlightColor: z.string().default('#FFE600'),
   outlineColor: z.string().default('#000000'),
   outlineWidth: z.number().min(1).max(10).default(5),
-  wordsPerGroup: z.number().int().min(1).max(6).default(3),
-  marginV: z.number().int().min(200).max(1100).default(540),
+  wordsPerGroup: z.number().int().min(1).max(6).default(1),
+  marginV: z.number().int().min(180).max(1100).default(360),
   uppercase: z.boolean().default(true),
+  ctaPosition: z.enum(['CENTER_END', 'TOP_SCENE']).default('CENTER_END'),
 });
 
 export type SubtitleStyle = z.infer<typeof SubtitleStyleSchema>;
@@ -78,10 +79,36 @@ export const DEFAULT_ROUTING_CONFIG: PipelineRoutingConfig = PipelineRoutingConf
 export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = SubtitleStyleSchema.parse({});
 
 export const FRENCH_EDGE_VOICES = [
-  { id: 'fr-FR-HenriNeural', label: 'Henri (FR — Masculin dynamique)', gender: 'M' },
-  { id: 'fr-FR-RemyMultilingualNeural', label: 'Rémy (FR — Masculin narratif)', gender: 'M' },
-  { id: 'fr-FR-DeniseNeural', label: 'Denise (FR — Féminin clair)', gender: 'F' },
-  { id: 'fr-FR-VivienneMultilingualNeural', label: 'Vivienne (FR — Féminin storytelling)', gender: 'F' },
-  { id: 'fr-FR-EloiseNeural', label: 'Éloïse (FR — Jeune & énergique)', gender: 'F' },
-  { id: 'fr-CA-AntoineNeural', label: 'Antoine (FR-CA — Masculin)', gender: 'M' },
+  { id: 'fr-FR-HenriNeural', label: 'Edge · Henri (FR — Masculin dynamique)', gender: 'M', provider: 'edge-tts' },
+  { id: 'fr-FR-RemyMultilingualNeural', label: 'Edge · Rémy (FR — Masculin narratif)', gender: 'M', provider: 'edge-tts' },
+  { id: 'fr-FR-DeniseNeural', label: 'Edge · Denise (FR — Féminin clair)', gender: 'F', provider: 'edge-tts' },
+  { id: 'fr-FR-VivienneMultilingualNeural', label: 'Edge · Vivienne (FR — Féminin chaleureux)', gender: 'F', provider: 'edge-tts' },
+  { id: 'fr-FR-EloiseNeural', label: 'Edge · Éloïse (FR — Jeune & énergique)', gender: 'F', provider: 'edge-tts' },
+  { id: 'fr-CA-AntoineNeural', label: 'Edge · Antoine (FR-CA — Masculin)', gender: 'M', provider: 'edge-tts' },
+] as const;
+
+export const GEMINI_TTS_VOICES = [
+  { id: 'gemini:Kore', voiceName: 'Kore', label: 'Gemini · Kore (Féminin expressif & dramatique)', gender: 'F', provider: 'google' },
+  { id: 'gemini:Aoede', voiceName: 'Aoede', label: 'Gemini · Aoede (Féminin doux & chaleureux)', gender: 'F', provider: 'google' },
+  { id: 'gemini:Leda', voiceName: 'Leda', label: 'Gemini · Leda (Féminin jeune & vif)', gender: 'F', provider: 'google' },
+  { id: 'gemini:Zephyr', voiceName: 'Zephyr', label: 'Gemini · Zephyr (Féminin lumineux)', gender: 'F', provider: 'google' },
+  { id: 'gemini:Puck', voiceName: 'Puck', label: 'Gemini · Puck (Masculin énergique & expressif)', gender: 'M', provider: 'google' },
+  { id: 'gemini:Charon', voiceName: 'Charon', label: 'Gemini · Charon (Masculin posé & profond)', gender: 'M', provider: 'google' },
+  { id: 'gemini:Fenrir', voiceName: 'Fenrir', label: 'Gemini · Fenrir (Masculin intense / antagoniste)', gender: 'M', provider: 'google' },
+  { id: 'gemini:Orus', voiceName: 'Orus', label: 'Gemini · Orus (Masculin grave / sage)', gender: 'M', provider: 'google' },
+] as const;
+
+export const ELEVENLABS_DEFAULT_VOICES = [
+  { id: 'elevenlabs:pNInz6obpgDQGcFmaJgB', voiceId: 'pNInz6obpgDQGcFmaJgB', label: 'ElevenLabs · Adam (Masculin profond)', gender: 'M', provider: 'elevenlabs' },
+  { id: 'elevenlabs:ErXwobaYiN019PkySvjV', voiceId: 'ErXwobaYiN019PkySvjV', label: 'ElevenLabs · Antoni (Masculin jeune)', gender: 'M', provider: 'elevenlabs' },
+  { id: 'elevenlabs:VR6AewLTigWG4xSOukaG', voiceId: 'VR6AewLTigWG4xSOukaG', label: 'ElevenLabs · Arnold (Masculin grave)', gender: 'M', provider: 'elevenlabs' },
+  { id: 'elevenlabs:EXAVITQu4vr4xnSDxMaL', voiceId: 'EXAVITQu4vr4xnSDxMaL', label: 'ElevenLabs · Sarah (Féminin expressif)', gender: 'F', provider: 'elevenlabs' },
+  { id: 'elevenlabs:21m00Tcm4TlvDq8ikWAM', voiceId: '21m00Tcm4TlvDq8ikWAM', label: 'ElevenLabs · Rachel (Féminin doux)', gender: 'F', provider: 'elevenlabs' },
+  { id: 'elevenlabs:XB0fDUnXU5powFXDhCwa', voiceId: 'XB0fDUnXU5powFXDhCwa', label: 'ElevenLabs · Charlotte (Féminin dramatique)', gender: 'F', provider: 'elevenlabs' },
+] as const;
+
+export const ALL_VOICE_OPTIONS = [
+  ...FRENCH_EDGE_VOICES,
+  ...GEMINI_TTS_VOICES,
+  ...ELEVENLABS_DEFAULT_VOICES,
 ] as const;

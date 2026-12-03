@@ -1,4 +1,5 @@
 import type {
+  BgmMood,
   CharacterSheetMode,
   CharacterStyleId,
   DialogueLine,
@@ -8,7 +9,11 @@ import type {
   ProjectFormat,
   ProviderCatalogEntry,
   ResearchResult,
+  SceneTransition,
+  ShotType,
+  StoryboardReviewSummary,
   SubtitleStyle,
+  ViralFormula,
   VisualBible,
   WordTimestamp,
 } from '@virale/shared';
@@ -60,7 +65,9 @@ export interface CharacterOptionDto {
   visualDescriptionEn: string;
   portraitPromptEn: string;
   consistencyTokensEn: string;
+  vocalProfileEn: string | null;
   voiceId: string | null;
+  voiceSampleKey: string | null;
   isPrimary: boolean;
   imageKey: string | null;
   isSelected: boolean;
@@ -73,6 +80,7 @@ export interface SceneDto {
   projectId: string;
   order: number;
   beat: string;
+  shotType?: ShotType;
   narrationText: string;
   estimatedDurationSec: number;
   imagePrompt: string;
@@ -80,10 +88,16 @@ export interface SceneDto {
   charactersInScene: string[] | null;
   dialogues: DialogueLine[] | null;
   sfxEn: string | null;
+  characterStateOverrideEn?: string | null;
+  transitionOut?: SceneTransition;
   continueFromPrevious: boolean;
   imageKey: string | null;
   videoKey: string | null;
   videoMode: 'AI' | 'KEN_BURNS';
+  qaStatus?: string;
+  qaScore?: number | null;
+  qaIssues?: string[] | null;
+  videoAttempts?: number;
   audioKey: string | null;
   audioDurationMs: number | null;
   wordTimestamps: WordTimestamp[] | null;
@@ -148,6 +162,16 @@ export interface ProjectDetailDto {
   visualStyleHint: string | null;
   projectFormat: ProjectFormat;
   audioMode: ProjectAudioMode;
+  viralFormula?: ViralFormula;
+  parentProjectId?: string | null;
+  episodeNumber?: number;
+  previousEpisodeSummary?: string | null;
+  bgmMood?: BgmMood;
+  scriptReview?: StoryboardReviewSummary | null;
+  qaEnabled?: boolean;
+  qaMaxAutoRetries?: number;
+  qaBudgetUsd?: number;
+  qaMinScore?: number;
   signaturePropEn: string | null;
   endingCtaText: string | null;
   status: string;
@@ -199,7 +223,7 @@ export interface SettingsDto {
   thumbnailSystemPrompt: string;
   retentionDays: number;
   providerCatalog: ProviderCatalogEntry[];
-  frenchVoices: Array<{ id: string; label: string; gender: string }>;
+  frenchVoices: Array<{ id: string; label: string; gender: string; provider?: string }>;
   defaultPrompts: {
     researchSystemPrompt: string;
     scriptSystemPrompt: string;

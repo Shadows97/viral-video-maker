@@ -189,10 +189,76 @@ export class CredentialsService {
       }
     }
 
+    if (normalized === 'google') {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+          { signal: AbortSignal.timeout(15000) },
+        );
+        const latencyMs = Date.now() - startedAt;
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          return {
+            ok: false,
+            latencyMs,
+            message: `Erreur Google Gemini HTTP ${res.status}: ${text.slice(0, 200)}`,
+          };
+        }
+        const json = (await res.json()) as { models?: Array<{ name?: string }> };
+        const models = (json.models || [])
+          .map((m) => (m.name || '').replace(/^models\//, ''))
+          .filter((n) => n.includes('gemini'))
+          .sort();
+        return {
+          ok: true,
+          latencyMs,
+          availableModels: models,
+          message: `Connexion Google Gemini réussie (${models.length} modèles Gemini détectés, TTS prêt).`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          message: `Erreur réseau Google Gemini: ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    }
+
+    if (normalized === 'elevenlabs') {
+      try {
+        const res = await fetch('https://api.elevenlabs.io/v1/voices', {
+          headers: { 'xi-api-key': apiKey },
+          signal: AbortSignal.timeout(15000),
+        });
+        const latencyMs = Date.now() - startedAt;
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          return {
+            ok: false,
+            latencyMs,
+            message: `Erreur ElevenLabs HTTP ${res.status}: ${text.slice(0, 200)}`,
+          };
+        }
+        const json = (await res.json()) as { voices?: Array<{ name?: string; voice_id?: string }> };
+        const count = json.voices?.length || 0;
+        return {
+          ok: true,
+          latencyMs,
+          message: `Connexion ElevenLabs réussie (${count} voix disponibles, TTS & Speech-to-Speech prêts).`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          message: `Erreur réseau ElevenLabs: ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    }
+
     return {
       ok: true,
       latencyMs: Date.now() - startedAt,
-      message: `Clé enregistrée pour "${normalized}" (test distant non implémenté pour ce provider en V1).`,
+      message: `Clé enregistrée pour "${normalized}" (test distant non implémenté pour ce provider).`,
     };
   }
 }

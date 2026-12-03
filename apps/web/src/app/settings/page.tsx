@@ -443,15 +443,58 @@ export default function SettingsPage() {
           <div className="space-y-2 rounded-xl border border-studio-border bg-studio-card p-4">
             <div className="text-xs font-bold uppercase tracking-wider text-violet-300">5. Voix Off (TTS)</div>
             <select
+              value={routing.tts.provider || 'edge-tts'}
+              onChange={(e) => {
+                const nextProv = e.target.value;
+                const defaultVoice =
+                  nextProv === 'google'
+                    ? 'gemini:Kore'
+                    : nextProv === 'elevenlabs'
+                      ? 'elevenlabs:EXAVITQu4vr4xnSDxMaL'
+                      : 'fr-FR-HenriNeural';
+                setRouting({
+                  ...routing,
+                  tts: { ...routing.tts, provider: nextProv, voice: defaultVoice },
+                });
+              }}
+              className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-2 text-xs text-white"
+            >
+              <option value="edge-tts">Microsoft Edge-TTS (Gratuit)</option>
+              <option value="google">Google Gemini TTS (Émotionnel · Clé Google requise)</option>
+              <option value="elevenlabs">ElevenLabs (Ultra-réaliste · Clé ElevenLabs requise)</option>
+            </select>
+            <select
               value={routing.tts.voice}
               onChange={(e) => setRouting({ ...routing, tts: { ...routing.tts, voice: e.target.value } })}
               className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-2 text-xs text-white"
             >
-              {settings.frenchVoices.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label}
-                </option>
-              ))}
+              <optgroup label="Edge-TTS (Gratuit)">
+                {settings.frenchVoices
+                  .filter((v) => !v.provider || v.provider === 'edge-tts')
+                  .map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Google Gemini TTS (Émotionnel)">
+                {settings.frenchVoices
+                  .filter((v) => v.provider === 'google')
+                  .map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="ElevenLabs">
+                {settings.frenchVoices
+                  .filter((v) => v.provider === 'elevenlabs')
+                  .map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+              </optgroup>
             </select>
             <input
               value={routing.tts.rate}

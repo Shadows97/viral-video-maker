@@ -1,16 +1,20 @@
 import type {
+  BgmMood,
   CharacterProposal,
   DialogueLine,
   ProjectAudioMode,
   ProjectFormat,
   ResearchResult,
+  SceneTransition,
   StructuredStoryboard,
   ThumbnailConcept,
+  ViralFormula,
   VisualBible,
   WordTimestamp,
 } from '../schemas/storyboard.schema';
 import type { SubtitleStyle } from '../schemas/routing.schema';
 import type { CharacterSheetMode, CharacterStyleId } from '../constants/character-templates';
+import type { StoryboardReviewSummary } from '../validation/storyboard-lint';
 
 export type ProviderCapability = 'research' | 'script' | 'image' | 'video' | 'tts' | 'render';
 
@@ -52,10 +56,18 @@ export interface ScriptRequest {
   sourceContent: string;
   visualStyleHint?: string;
   projectFormat?: ProjectFormat;
+  viralFormula?: ViralFormula;
+  episodeNumber?: number;
+  previousEpisodeContext?: string;
   targetDurationSec?: number;
   targetWordCountMin?: number;
   targetWordCountMax?: number;
   systemPrompt?: string;
+  enableScriptDoctor?: boolean;
+}
+
+export interface GeneratedStoryboardWithReview extends StructuredStoryboard {
+  review_summary?: StoryboardReviewSummary;
 }
 
 export interface CharacterProposalRequest {
@@ -127,15 +139,18 @@ export interface VideoRequest {
   aspectRatio: '9:16';
   sceneIndex?: number;
   visibleCharacters?: string[];
+  speakerVocalProfiles?: Record<string, string>;
   dialogues?: DialogueLine[];
   sfxEn?: string;
   generateNativeAudio?: boolean;
+  qaFeedbackHintEn?: string;
 }
 
 export interface TTSRequest {
   text: string;
   voice: string;
   rate?: string;
+  emotion?: string;
 }
 
 export interface AudioAssetWithTimestamps {
@@ -152,14 +167,17 @@ export interface RenderSceneInput {
   audioPath?: string;
   audioDurationMs?: number;
   useNativeAudio?: boolean;
+  useHybridVoiceOverlay?: boolean;
   narrationText?: string;
   dialogues?: DialogueLine[];
+  transitionOut?: SceneTransition;
   words: WordTimestamp[];
 }
 
 export interface RenderRequest {
   scenes: RenderSceneInput[];
   audioMode?: ProjectAudioMode;
+  bgmMood?: BgmMood;
   endingCtaText?: string;
   musicPath?: string;
   musicVolumeDb: number;
@@ -213,7 +231,7 @@ export interface IScriptProvider {
   generateScript(
     req: ScriptRequest,
     ctx: ProviderExecutionContext,
-  ): Promise<ProviderResult<StructuredStoryboard>>;
+  ): Promise<ProviderResult<GeneratedStoryboardWithReview>>;
   proposeCharacters(
     req: CharacterProposalRequest,
     ctx: ProviderExecutionContext,
@@ -323,6 +341,30 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     description: 'Assemblage vidéo 1080×1920, audio ducking -18 dB et sous-titres dynamiques ASS.',
   },
   {
+    id: 'google',
+    displayName: 'Google Gemini (TTS Émotionnel & Multi-Voix)',
+    requiresApiKey: true,
+    capabilities: ['tts'],
+    defaultModels: {
+      tts: ['gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts'],
+    },
+    implementedV1: true,
+    description:
+      'Synthèse vocale francophone ultra-naturelle pilotée par émotions (pleurs, rires, murmures, colère) et multi-locuteurs (Kore, Puck, Aoede, Charon, Fenrir, Leda...).',
+  },
+  {
+    id: 'elevenlabs',
+    displayName: 'ElevenLabs (TTS & Speech-to-Speech Lip-Sync 1:1)',
+    requiresApiKey: true,
+    capabilities: ['tts'],
+    defaultModels: {
+      tts: ['eleven_multilingual_v2', 'eleven_multilingual_sts_v2'],
+    },
+    implementedV1: true,
+    description:
+      'Voix ultra-expressives + conversion Speech-to-Speech (remplace le timbre de l’audio vidéo Grok par la voix fixe du personnage en gardant 100 % du lip-sync).',
+  },
+  {
     id: 'openai',
     displayName: 'OpenAI (V2 Ready)',
     requiresApiKey: true,
@@ -333,7 +375,7 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
       tts: ['gpt-4o-mini-tts'],
     },
     implementedV1: false,
-    description: 'Prêt à brancher en V2 via ProviderRegistry (voir docs/ADDING_A_PROVIDER.md).',
+    description: 'Prêt à brancher en V2 via ProviderRegistry.',
   },
   {
     id: 'anthropic',
@@ -345,16 +387,5 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     },
     implementedV1: false,
     description: 'Prêt à brancher en V2 pour la scénarisation haute rétention.',
-  },
-  {
-    id: 'elevenlabs',
-    displayName: 'ElevenLabs (V2 Ready)',
-    requiresApiKey: true,
-    capabilities: ['tts'],
-    defaultModels: {
-      tts: ['eleven_multilingual_v2'],
-    },
-    implementedV1: false,
-    description: 'Prêt à brancher en V2 pour le clonage vocal et voix ultra-expressives.',
   },
 ];

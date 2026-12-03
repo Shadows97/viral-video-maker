@@ -4,21 +4,27 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
 import {
+  BgmMood,
   CharacterSheetMode,
   CharacterStyleId,
   DEFAULT_SUBTITLE_STYLE,
   DialogueLine,
   getCharacterStylePreset,
+  IVideoProvider,
   ProjectAudioMode,
   ProjectFormat,
   ReferenceImageInput,
+  SceneTransition,
   stripFrenchAccents,
   SubtitleStyleSchema,
+  ViralFormula,
   VisualBible,
   WordTimestamp,
 } from '@virale/shared';
 import { ProviderRegistry } from './providers/provider-registry';
 import { probeMediaDurationMs } from './providers/implementations/tts/edge-tts.provider';
+import { ElevenLabsProvider } from './providers/implementations/tts/elevenlabs.provider';
+import { evaluateGeneratedClipQa } from './qa/clip-qa';
 import { WorkerStorage } from './utils/storage';
 import {
   getDecryptedProviderKey,
@@ -68,6 +74,10 @@ export class PipelineProcessors {
           sourceContent: project.sourceContent,
           visualStyleHint: project.visualStyleHint || undefined,
           projectFormat,
+          viralFormula: (project.viralFormula || 'CLASSIC_DRAMA') as ViralFormula,
+          episodeNumber: project.episodeNumber ?? 1,
+          previousEpisodeContext: project.previousEpisodeSummary || undefined,
+          enableScriptDoctor: true,
           systemPrompt,
         },
         { apiKey, model: modelUsed },
@@ -89,6 +99,10 @@ export class PipelineProcessors {
             fullScript: result.data.full_voiceover_fr,
             wordCount: result.data.word_count,
             visualBible: result.data.visual_bible_en,
+            bgmMood: result.data.bgm_mood || project.bgmMood || 'DRAMATIC_PIANO',
+            scriptReview: result.data.review_summary
+              ? (result.data.review_summary as unknown as object)
+              : undefined,
             signaturePropEn: result.data.signature_prop_en || project.signaturePropEn || null,
             endingCtaText: result.data.ending_cta_fr || project.endingCtaText || null,
             status: 'SCRIPT_READY',
@@ -102,6 +116,7 @@ export class PipelineProcessors {
             projectId,
             order: s.index,
             beat: s.beat,
+            shotType: s.shot_type || 'MCU_SPEAKER',
             narrationText: s.narration_fr,
             estimatedDurationSec: s.estimated_duration,
             imagePrompt: s.image_prompt_en,
@@ -109,14 +124,23 @@ export class PipelineProcessors {
             charactersInScene: s.characters_in_scene?.length ? s.characters_in_scene : undefined,
             dialogues: s.dialogues?.length ? s.dialogues : undefined,
             sfxEn: s.sfx_en || null,
+            characterStateOverrideEn: s.character_state_override_en || null,
+            transitionOut: s.transition_out || 'CUT',
             continueFromPrevious: Boolean(s.continue_from_previous),
             videoMode: defaultVideoMode,
             status: 'PENDING',
           })),
         });
 
-        // Pre-seed cast options from cast_plan if returned in ANIMATED_SHORT mode
-        if (projectFormat === 'ANIMATED_SHORT' && result.data.cast_plan && result.data.cast_plan.length > 0) {
+        // Pre-seed cast options from cast_plan if returned in ANIMATED_SHORT mode (skip if Sequel already cloned parent cast)
+        const existingCastCount = await tx.characterOption.count({ where: { projectId } });
+        const preserveClonedCast = Boolean(project.parentProjectId && existingCastCount > 0);
+        if (
+          projectFormat === 'ANIMATED_SHORT' &&
+          !preserveClonedCast &&
+          result.data.cast_plan &&
+          result.data.cast_plan.length > 0
+        ) {
           await tx.characterOption.deleteMany({ where: { projectId } });
           await tx.characterOption.createMany({
             data: result.data.cast_plan.map((c, idx) => ({
@@ -127,6 +151,7 @@ export class PipelineProcessors {
               visualDescriptionEn: c.visual_description_en,
               portraitPromptEn: c.portrait_prompt_en,
               consistencyTokensEn: c.consistency_tokens_en,
+              vocalProfileEn: c.vocal_profile_en || null,
               voiceId: c.voice_id || (idx === 0 ? 'fr-FR-EloiseNeural' : 'fr-FR-HenriNeural'),
               isPrimary: Boolean(c.is_primary || idx === 0),
               isSelected: true,
@@ -136,13 +161,14 @@ export class PipelineProcessors {
         }
       });
 
+      const docFixes = result.data.review_summary?.changes?.length ?? 0;
       await publishEvent({
         projectId,
         type: 'PROJECT_UPDATED',
         stage: 'SCRIPT',
         status: 'SCRIPT_READY',
         progressPct: 100,
-        message: `Scénario généré : ${result.data.scenes.length} scènes, ${result.data.word_count} mots.`,
+        message: `Scénario généré : ${result.data.scenes.length} scènes, ${result.data.word_count} mots${docFixes > 0 ? ` (Script Doctor : ${docFixes} ajustements)` : ''}.`,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -219,6 +245,7 @@ export class PipelineProcessors {
             visualDescriptionEn: p.visual_description_en,
             portraitPromptEn: p.portrait_prompt_en,
             consistencyTokensEn: p.consistency_tokens_en,
+            vocalProfileEn: p.vocal_profile_en || null,
             voiceId: p.voice_id || (idx === 0 ? 'fr-FR-EloiseNeural' : 'fr-FR-HenriNeural'),
             isPrimary: Boolean(p.is_primary || idx === 0),
             isSelected: projectFormat === 'ANIMATED_SHORT',
@@ -586,6 +613,18 @@ export class PipelineProcessors {
         }
       }
 
+      const stateOverrideDirective = scene.characterStateOverrideEn?.trim()
+        ? ` MANDATORY SCENE PHYSICAL/OUTFIT STATE OVERRIDE (apply only for this shot while keeping exact face/identity): ${stripFrenchAccents(scene.characterStateOverrideEn)}.`
+        : '';
+      const shotFramingHint =
+        scene.shotType === 'ACTION_INSERT'
+          ? ' Framing: close-up action insert focusing on hands, object, receipt, or forehead detail in context.'
+          : scene.shotType === 'TWO_SHOT'
+            ? ' Framing: medium two-shot showing both characters interacting with clear 15% headroom.'
+            : scene.shotType === 'MCU_SPEAKER'
+              ? ' Framing: medium close-up (chest up) focused on the speaking character with 15% headroom.'
+              : '';
+
       if (hasSheetRef) {
         const presentNames = Array.isArray(scene.charactersInScene)
           ? (scene.charactersInScene as string[]).map(stripFrenchAccents).join(', ')
@@ -594,7 +633,9 @@ export class PipelineProcessors {
         const continuityDirective = hasPrevShotRef
           ? ` Maintain strict direct shot-to-shot continuity with <IMAGE_${prevIdx}> (keep the exact same background setting, weather, time of day, vehicle/furniture scale, and keep every character's exact outfit color and physical condition unchanged from <IMAGE_${prevIdx}>).`
           : '';
-        scenePromptToSend = `Using ONLY the named characters needed for this shot with their exact faces, fruit/skin anatomy, crowns/headwear, and signature outfits from <IMAGE_0>, create scene ${scene.order} (single coherent camera viewpoint, vertical 9:16, 15% headroom above heads/crowns, no text). ${presentNames ? `Characters visible in this frame ONLY: ${presentNames}. ` : ''}${continuityDirective} Action & framing: ${stripFrenchAccents(scene.imagePrompt)}. Realistic 1:1 scale for any car/door/bench relative to the characters, sharp expressive faces, no text, no numbers.`;
+        scenePromptToSend = `Using ONLY the named characters needed for this shot with their exact faces, fruit/skin anatomy, crowns/headwear, and signature outfits from <IMAGE_0>, create scene ${scene.order} (single coherent camera viewpoint, vertical 9:16, 15% headroom above heads/crowns, no text). ${presentNames ? `Characters visible in this frame ONLY: ${presentNames}. ` : ''}${stateOverrideDirective}${shotFramingHint}${continuityDirective} Action & framing: ${stripFrenchAccents(scene.imagePrompt)}. Realistic 1:1 scale for any car/door/bench relative to the characters, sharp expressive faces, no text, no numbers.`;
+      } else if (stateOverrideDirective || shotFramingHint) {
+        scenePromptToSend = `${stripFrenchAccents(scene.imagePrompt)}.${stateOverrideDirective}${shotFramingHint}`;
       }
     }
 
@@ -673,6 +714,127 @@ export class PipelineProcessors {
     }
   }
 
+  private async synthesizeWithVoiceRouting(params: {
+    text: string;
+    voice: string;
+    rate?: string;
+    emotion?: string;
+    routingTtsProvider: string;
+    routingTtsModel?: string;
+  }) {
+    const rawVoice = params.voice?.trim() || 'fr-FR-HenriNeural';
+    const isGeminiVoice = rawVoice.startsWith('gemini:');
+    const isElevenVoice = rawVoice.startsWith('elevenlabs:');
+    const desiredProvider = isGeminiVoice
+      ? 'google'
+      : isElevenVoice
+        ? 'elevenlabs'
+        : params.routingTtsProvider || 'edge-tts';
+
+    const fallbackEdgeVoice = (): string => {
+      const lower = rawVoice.toLowerCase();
+      if (
+        lower.includes('eloise') ||
+        lower.includes('leda') ||
+        lower.includes('aoede') ||
+        lower.includes('kore') ||
+        lower.includes('zephyr') ||
+        lower.includes('exavit') ||
+        lower.includes('21m00') ||
+        lower.includes('xb0fdu') ||
+        lower.includes('sarah') ||
+        lower.includes('rachel')
+      ) {
+        return 'fr-FR-EloiseNeural';
+      }
+      if (lower.includes('denise') || lower.includes('vivienne')) {
+        return rawVoice;
+      }
+      return lower.includes('neural') ? rawVoice : 'fr-FR-HenriNeural';
+    };
+
+    if (desiredProvider === 'google' || desiredProvider === 'elevenlabs') {
+      try {
+        const apiKey = await getDecryptedProviderKey(desiredProvider);
+        const provider = this.registry.getTTS(desiredProvider);
+        const model =
+          desiredProvider === 'google'
+            ? params.routingTtsProvider === 'google' && params.routingTtsModel
+              ? params.routingTtsModel
+              : 'gemini-2.5-flash-preview-tts'
+            : params.routingTtsProvider === 'elevenlabs' && params.routingTtsModel
+              ? params.routingTtsModel
+              : 'eleven_multilingual_v2';
+
+        return await provider.synthesizeSpeech(
+          {
+            text: params.text,
+            voice: rawVoice,
+            rate: params.rate,
+            emotion: params.emotion,
+          },
+          { apiKey, model },
+        );
+      } catch (err) {
+        console.warn(
+          `[TTS Routing] Provider "${desiredProvider}" indisponible pour "${rawVoice}" (${err instanceof Error ? err.message : err}), repli gratuit Edge-TTS.`,
+        );
+      }
+    }
+
+    const edgeProvider = this.registry.getTTS('edge-tts');
+    return edgeProvider.synthesizeSpeech(
+      {
+        text: params.text,
+        voice: fallbackEdgeVoice(),
+        rate: params.rate,
+        emotion: params.emotion,
+      },
+      {},
+    );
+  }
+
+  async handlePreviewCharacterVoice(
+    projectId: string,
+    characterId: string,
+    sampleText?: string,
+  ): Promise<void> {
+    const [char, { routing }] = await Promise.all([
+      prisma.characterOption.findUniqueOrThrow({ where: { id: characterId } }),
+      resolveProjectRouting(projectId),
+    ]);
+
+    const phrase =
+      sampleText?.trim() ||
+      `Bonjour, je suis ${char.name}. Voici ma voix pour notre prochaine histoire !`;
+
+    const res = await this.synthesizeWithVoiceRouting({
+      text: phrase,
+      voice: char.voiceId || routing.tts.voice || 'fr-FR-HenriNeural',
+      rate: routing.tts.rate || '+5%',
+      emotion: char.vocalProfileEn || 'expressive and clear',
+      routingTtsProvider: routing.tts.provider,
+      routingTtsModel: (routing.tts as { model?: string }).model,
+    });
+
+    const key = `projects/${projectId}/characters/${characterId}-voice-preview-${Date.now()}.${res.data.extension}`;
+    await this.storage.uploadBuffer(key, res.data.buffer, res.data.mimeType);
+    await recordJobLog({ projectId, stage: 'TTS_PREVIEW', usage: res.usage });
+
+    await prisma.characterOption.update({
+      where: { id: characterId },
+      data: { voiceSampleKey: key },
+    });
+
+    await publishEvent({
+      projectId,
+      type: 'CHARACTER_UPDATED',
+      entityId: characterId,
+      status: 'VOICE_PREVIEW_READY',
+      message: `Aperçu vocal de "${char.name}" prêt (${(res.data.durationMs / 1000).toFixed(1)}s).`,
+    });
+  }
+
   async handleSynthesizeProjectAudio(projectId: string): Promise<void> {
     const [project, { routing }] = await Promise.all([
       prisma.project.findUniqueOrThrow({
@@ -685,10 +847,12 @@ export class PipelineProcessors {
       resolveProjectRouting(projectId),
     ]);
 
-    const ttsProvider = this.registry.getTTS(routing.tts.provider);
     const defaultVoice = routing.tts.voice || 'fr-FR-HenriNeural';
     const rate = routing.tts.rate || '+5%';
-    const isMultiVoice = project.audioMode === 'MULTI_VOICE_TTS' || project.projectFormat === 'ANIMATED_SHORT';
+    const isMultiVoice =
+      project.audioMode === 'MULTI_VOICE_TTS' ||
+      project.audioMode === 'HYBRID_LIPSYNC_TTS' ||
+      project.projectFormat === 'ANIMATED_SHORT';
 
     const voiceLookup = (speaker: string): string => {
       const norm = speaker.toLowerCase().trim();
@@ -700,6 +864,12 @@ export class PipelineProcessors {
 
     for (const scene of project.scenes) {
       if (scene.audioKey && scene.audioDurationMs) continue;
+      if (
+        (project.audioMode === 'NATIVE_VIDEO' || project.audioMode === 'NATIVE_LIPSYNC_STS') &&
+        scene.videoMode !== 'KEN_BURNS'
+      ) {
+        continue;
+      }
 
       const dialogues = Array.isArray(scene.dialogues)
         ? (scene.dialogues as unknown as DialogueLine[]).filter((d) => d.line_fr?.trim())
@@ -713,6 +883,8 @@ export class PipelineProcessors {
           const combinedWords: WordTimestamp[] = [];
           let offsetMs = 0;
           let totalChars = 0;
+          let totalCost = 0;
+          const usedProviders = new Set<string>();
           const startedAt = Date.now();
 
           const pausePath = join(workDir, 'pause.wav');
@@ -730,13 +902,19 @@ export class PipelineProcessors {
           for (let li = 0; li < dialogues.length; li++) {
             const line = dialogues[li];
             const voice = voiceLookup(line.speaker);
-            const seg = await ttsProvider.synthesizeSpeech(
-              { text: line.line_fr.trim(), voice, rate },
-              {},
-            );
+            const seg = await this.synthesizeWithVoiceRouting({
+              text: line.line_fr.trim(),
+              voice,
+              rate,
+              emotion: line.emotion,
+              routingTtsProvider: routing.tts.provider,
+              routingTtsModel: (routing.tts as { model?: string }).model,
+            });
             totalChars += line.line_fr.length;
+            totalCost += seg.usage.costUsd || 0;
+            usedProviders.add(seg.usage.provider);
 
-            const rawMp3 = join(workDir, `line_${li}.mp3`);
+            const rawMp3 = join(workDir, `line_${li}.${seg.data.extension}`);
             const normWav = join(workDir, `line_${li}.wav`);
             writeFileSync(rawMp3, seg.data.buffer);
             await execFileAsync('ffmpeg', ['-y', '-i', rawMp3, '-ar', '48000', '-ac', '2', normWav]);
@@ -786,10 +964,10 @@ export class PipelineProcessors {
             sceneId: scene.id,
             stage: 'TTS_MULTI_VOICE',
             usage: {
-              provider: 'edge-tts',
+              provider: Array.from(usedProviders).join('+') || routing.tts.provider,
               model: 'multi-voice-cast',
               audioCharacters: totalChars,
-              costUsd: 0,
+              costUsd: Math.round(totalCost * 10000) / 10000,
               durationMs: Date.now() - startedAt,
             },
           });
@@ -816,11 +994,16 @@ export class PipelineProcessors {
         const chosenVoice =
           isMultiVoice && dialogues.length === 1 ? voiceLookup(dialogues[0].speaker) : defaultVoice;
         const textToSpeak = dialogues.length === 1 ? dialogues[0].line_fr.trim() : scene.narrationText;
+        const emotion = dialogues.length === 1 ? dialogues[0].emotion : undefined;
 
-        const res = await ttsProvider.synthesizeSpeech(
-          { text: textToSpeak, voice: chosenVoice, rate },
-          {},
-        );
+        const res = await this.synthesizeWithVoiceRouting({
+          text: textToSpeak,
+          voice: chosenVoice,
+          rate,
+          emotion,
+          routingTtsProvider: routing.tts.provider,
+          routingTtsModel: (routing.tts as { model?: string }).model,
+        });
 
         const key = `projects/${projectId}/scenes/${scene.order}/audio-${Date.now()}.${res.data.extension}`;
         await this.storage.uploadBuffer(key, res.data.buffer, res.data.mimeType);
@@ -847,7 +1030,10 @@ export class PipelineProcessors {
 
   async handleAnimateScene(projectId: string, sceneId: string): Promise<void> {
     const [project, scene] = await Promise.all([
-      prisma.project.findUniqueOrThrow({ where: { id: projectId } }),
+      prisma.project.findUniqueOrThrow({
+        where: { id: projectId },
+        include: { characters: true },
+      }),
       prisma.scene.findUniqueOrThrow({ where: { id: sceneId } }),
     ]);
     if (!scene.imageKey) {
@@ -864,8 +1050,15 @@ export class PipelineProcessors {
       ? (scene.charactersInScene as string[])
       : [];
     const targetDurationSec = scene.audioDurationMs
-      ? Math.max(3, Math.ceil(scene.audioDurationMs / 1000))
-      : Math.max(4, Math.round(scene.estimatedDurationSec || 5));
+      ? Math.max(3, Math.min(8, Math.ceil(scene.audioDurationMs / 1000)))
+      : Math.max(3, Math.min(8, Math.round(scene.estimatedDurationSec || 5)));
+
+    const speakerVocalProfiles: Record<string, string> = {};
+    for (const c of project.characters) {
+      if (c.vocalProfileEn?.trim()) {
+        speakerVocalProfiles[c.name] = c.vocalProfileEn.trim();
+      }
+    }
 
     // Guard against Closed-Loop image mismatch: if this scene reuses Scene 1's image, only animate characters actually present in Scene 1!
     let effectiveMotionPrompt = scene.motionPrompt;
@@ -897,55 +1090,154 @@ export class PipelineProcessors {
     const primaryProvider =
       scene.videoMode === 'KEN_BURNS' ? 'ffmpeg-ken-burns' : routing.video.provider;
     const fallbackProvider = scene.videoMode === 'KEN_BURNS' ? null : routing.video.fallback;
-    const generateNativeAudio = project.audioMode === 'NATIVE_VIDEO';
+    const generateNativeAudio =
+      project.audioMode === 'NATIVE_VIDEO' ||
+      project.audioMode === 'NATIVE_LIPSYNC_STS' ||
+      project.audioMode === 'HYBRID_LIPSYNC_TTS';
+    const qaEnabled = project.qaEnabled !== false && scene.videoMode !== 'KEN_BURNS';
+    const maxAutoRetries = qaEnabled ? Math.max(0, Math.min(2, project.qaMaxAutoRetries ?? 1)) : 0;
+    const qaBudgetUsd = project.qaBudgetUsd ?? 1.5;
+    const qaMinScore = project.qaMinScore ?? 7.0;
 
     try {
-      const { result, usedFallback } = await this.registry.executeWithFallback({
-        primaryName: primaryProvider,
-        fallbackName: fallbackProvider,
-        execute: async (providerName) => {
-          const provider = this.registry.getVideo(providerName);
-          const apiKey =
-            providerName === 'ffmpeg-ken-burns' ? undefined : await getDecryptedProviderKey(providerName);
-          return provider.animateScene(
-            {
-              imageBuffer,
-              imageMimeType,
-              motionPrompt: effectiveMotionPrompt,
-              durationSec: targetDurationSec,
-              aspectRatio: '9:16',
-              sceneIndex: scene.order,
-              visibleCharacters: effectiveVisibleChars,
-              dialogues: effectiveDialogues,
-              sfxEn: scene.sfxEn || undefined,
-              generateNativeAudio,
+      let qaFeedbackHintEn: string | undefined;
+      let attempts = 0;
+      let bestResult: Awaited<ReturnType<IVideoProvider['animateScene']>> | null = null;
+      let bestUsedFallback = false;
+      let bestQa: Awaited<ReturnType<typeof evaluateGeneratedClipQa>> | null = null;
+
+      while (attempts <= maxAutoRetries) {
+        attempts += 1;
+        const { result, usedFallback } = await this.registry.executeWithFallback({
+          primaryName: primaryProvider,
+          fallbackName: fallbackProvider,
+          execute: async (providerName) => {
+            const provider = this.registry.getVideo(providerName);
+            const apiKey =
+              providerName === 'ffmpeg-ken-burns' ? undefined : await getDecryptedProviderKey(providerName);
+            return provider.animateScene(
+              {
+                imageBuffer,
+                imageMimeType,
+                motionPrompt: effectiveMotionPrompt,
+                durationSec: targetDurationSec,
+                aspectRatio: '9:16',
+                sceneIndex: scene.order,
+                visibleCharacters: effectiveVisibleChars,
+                speakerVocalProfiles:
+                  Object.keys(speakerVocalProfiles).length > 0 ? speakerVocalProfiles : undefined,
+                dialogues: effectiveDialogues,
+                sfxEn: scene.sfxEn || undefined,
+                generateNativeAudio,
+                qaFeedbackHintEn,
+              },
+              {
+                apiKey,
+                model: providerName === routing.video.provider ? routing.video.model : undefined,
+              },
+            );
+          },
+          onFallback: (err, fb) => {
+            console.warn(
+              `[Video Fallback] Scène ${scene.order}: ${primaryProvider} a échoué (${err instanceof Error ? err.message : err}), bascule vers ${fb}`,
+            );
+          },
+        });
+
+        await recordJobLog({
+          projectId,
+          sceneId,
+          stage: 'VIDEO',
+          usage: result.usage,
+          status: usedFallback ? 'FALLBACK' : 'SUCCESS',
+        });
+
+        if (usedFallback || !qaEnabled) {
+          bestResult = result;
+          bestUsedFallback = usedFallback;
+          break;
+        }
+
+        const xaiKey = await getDecryptedProviderKey('xai').catch(() => undefined);
+        const qaRes = await evaluateGeneratedClipQa({
+          videoBuffer: result.data.buffer,
+          startingImageBuffer: imageBuffer,
+          sceneOrder: scene.order,
+          imagePrompt: scene.imagePrompt,
+          motionPrompt: effectiveMotionPrompt,
+          visibleCharacters: effectiveVisibleChars,
+          dialogues: effectiveDialogues,
+          expectNativeSpeech: generateNativeAudio,
+          minScore: qaMinScore,
+          xaiApiKey: xaiKey,
+        });
+
+        if (qaRes.costUsd > 0) {
+          await recordJobLog({
+            projectId,
+            sceneId,
+            stage: 'VIDEO_QA',
+            usage: {
+              provider: 'xai',
+              model: qaRes.modelUsed,
+              costUsd: qaRes.costUsd,
+              durationMs: qaRes.durationMs,
             },
-            {
-              apiKey,
-              model: providerName === routing.video.provider ? routing.video.model : undefined,
-            },
-          );
-        },
-        onFallback: (err, fb) => {
+          });
+        }
+
+        if (!bestResult || !bestQa || qaRes.score >= bestQa.score) {
+          bestResult = result;
+          bestUsedFallback = usedFallback;
+          bestQa = qaRes;
+        }
+
+        if (qaRes.passed || attempts > maxAutoRetries) {
+          break;
+        }
+
+        const spentAgg = await prisma.jobLog.aggregate({
+          where: { projectId, stage: { in: ['VIDEO', 'VIDEO_QA'] } },
+          _sum: { costUsd: true },
+        });
+        const spentSoFar = spentAgg._sum.costUsd ?? 0;
+        if (spentSoFar + (result.usage.costUsd || 0.25) > qaBudgetUsd) {
           console.warn(
-            `[Video Fallback] Scène ${scene.order}: ${primaryProvider} a échoué (${err instanceof Error ? err.message : err}), bascule vers ${fb}`,
+            `[ClipQA] Scène ${scene.order}: score=${qaRes.score} (< ${qaMinScore}) mais budget QA (${spentSoFar.toFixed(2)}\$/${qaBudgetUsd.toFixed(2)}\$) atteint, conservation du clip.`,
           );
-        },
-      });
+          break;
+        }
 
-      const key = `projects/${projectId}/scenes/${scene.order}/video-${Date.now()}.${result.data.extension}`;
-      await this.storage.uploadBuffer(key, result.data.buffer, result.data.mimeType);
-      await recordJobLog({
-        projectId,
-        sceneId,
-        stage: 'VIDEO',
-        usage: result.usage,
-        status: usedFallback ? 'FALLBACK' : 'SUCCESS',
-      });
+        qaFeedbackHintEn = qaRes.retryHintEn || qaRes.issues.join('; ');
+        await publishEvent({
+          projectId,
+          type: 'SCENE_UPDATED',
+          stage: 'VIDEOS',
+          entityId: sceneId,
+          status: 'GENERATING',
+          message: `QA scène ${scene.order}: score ${qaRes.score.toFixed(1)}/10 (${qaRes.issues[0] || 'imperfection'}), régénération ciblée...`,
+        });
+      }
 
+      if (!bestResult) {
+        throw new Error(`Aucun résultat vidéo produit pour la scène ${scene.order}.`);
+      }
+
+      const key = `projects/${projectId}/scenes/${scene.order}/video-${Date.now()}.${bestResult.data.extension}`;
+      await this.storage.uploadBuffer(key, bestResult.data.buffer, bestResult.data.mimeType);
+
+      const finalQaStatus = bestQa ? (bestQa.passed ? 'PASSED' : 'WARN') : 'SKIPPED';
       await prisma.scene.update({
         where: { id: sceneId },
-        data: { videoKey: key, status: 'VIDEO_READY', errorLog: null },
+        data: {
+          videoKey: key,
+          status: 'VIDEO_READY',
+          qaStatus: finalQaStatus,
+          qaScore: bestQa ? bestQa.score : null,
+          qaIssues: bestQa ? (bestQa.issues as unknown as object) : undefined,
+          videoAttempts: attempts,
+          errorLog: null,
+        },
       });
 
       const allScenes = await prisma.scene.findMany({ where: { projectId } });
@@ -971,7 +1263,7 @@ export class PipelineProcessors {
         entityId: sceneId,
         status: 'VIDEO_READY',
         progressPct: pct,
-        message: `Clip vidéo scène ${scene.order}/${allScenes.length} prêt${usedFallback ? ' (fallback Ken Burns)' : ''}.`,
+        message: `Clip vidéo scène ${scene.order}/${allScenes.length} prêt${bestUsedFallback ? ' (fallback Ken Burns)' : bestQa ? ` · QA ${bestQa.score.toFixed(1)}/10` : ''}.`,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -996,13 +1288,17 @@ export class PipelineProcessors {
     try {
       const initialProject = await prisma.project.findUniqueOrThrow({
         where: { id: projectId },
-        include: { scenes: { orderBy: { order: 'asc' } } },
+        include: {
+          scenes: { orderBy: { order: 'asc' } },
+          characters: true,
+        },
       });
       const audioMode = (initialProject.audioMode || 'SINGLE_TTS') as ProjectAudioMode;
+      const isNativeLike = audioMode === 'NATIVE_VIDEO' || audioMode === 'NATIVE_LIPSYNC_STS';
 
-      // Always synthesize TTS fallback for non-native scenes (or Ken Burns scenes) so no scene is ever silent
+      // Always synthesize TTS for TTS/Hybrid modes or Ken Burns scenes so no scene is ever silent
       const needsTts =
-        audioMode !== 'NATIVE_VIDEO' ||
+        !isNativeLike ||
         initialProject.scenes.some((s) => s.videoMode === 'KEN_BURNS' && !s.audioKey);
 
       if (needsTts) {
@@ -1014,9 +1310,11 @@ export class PipelineProcessors {
           status: 'RENDERING',
           progressPct: 25,
           message:
-            audioMode === 'MULTI_VOICE_TTS'
-              ? 'Synthèse des dialogues multi-voix par personnage...'
-              : 'Vérification / synthèse des pistes voix off...',
+            audioMode === 'HYBRID_LIPSYNC_TTS'
+              ? 'Synthèse des voix fixes (Hybrid Lip-Sync)...'
+              : audioMode === 'MULTI_VOICE_TTS'
+                ? 'Synthèse des dialogues multi-voix par personnage...'
+                : 'Vérification / synthèse des pistes voix off...',
         });
         await this.handleSynthesizeProjectAudio(projectId);
       }
@@ -1024,7 +1322,10 @@ export class PipelineProcessors {
       const [project, { routing, appSetting }] = await Promise.all([
         prisma.project.findUniqueOrThrow({
           where: { id: projectId },
-          include: { scenes: { orderBy: { order: 'asc' } } },
+          include: {
+            scenes: { orderBy: { order: 'asc' } },
+            characters: true,
+          },
         }),
         resolveProjectRouting(projectId),
       ]);
@@ -1039,6 +1340,16 @@ export class PipelineProcessors {
         message: 'Téléchargement des clips et préparation de la timeline FFmpeg...',
       });
 
+      let elevenStsKey: string | undefined;
+      if (audioMode === 'NATIVE_LIPSYNC_STS') {
+        elevenStsKey = await getDecryptedProviderKey('elevenlabs').catch(() => undefined);
+        if (!elevenStsKey) {
+          console.warn(
+            `[Render STS] Clé ElevenLabs non configurée pour le projet ${projectId}, conservation de l'audio natif des clips.`,
+          );
+        }
+      }
+
       const sceneInputs = [];
       for (const scene of project.scenes) {
         if (!scene.videoKey) {
@@ -1047,9 +1358,72 @@ export class PipelineProcessors {
         const videoPath = join(workDir, `scene_${scene.order}.mp4`);
         await this.storage.downloadToFile(scene.videoKey, videoPath);
 
-        const useNativeAudio = audioMode === 'NATIVE_VIDEO' && scene.videoMode === 'AI';
+        const dialogues = Array.isArray(scene.dialogues)
+          ? (scene.dialogues as unknown as DialogueLine[])
+          : undefined;
+        const useHybridVoiceOverlay =
+          audioMode === 'HYBRID_LIPSYNC_TTS' && scene.videoMode === 'AI' && Boolean(scene.audioKey);
+        const useNativeAudio =
+          (audioMode === 'NATIVE_VIDEO' || audioMode === 'NATIVE_LIPSYNC_STS') && scene.videoMode === 'AI';
+
         let audioPath: string | undefined;
-        if (scene.audioKey) {
+        let audioDurationMs = scene.audioDurationMs ?? undefined;
+
+        if (audioMode === 'NATIVE_LIPSYNC_STS' && scene.videoMode === 'AI' && elevenStsKey) {
+          try {
+            const rawSpeechWav = join(workDir, `raw_sts_${scene.order}.wav`);
+            await execFileAsync('ffmpeg', [
+              '-y',
+              '-loglevel',
+              'error',
+              '-i',
+              videoPath,
+              '-vn',
+              '-acodec',
+              'pcm_s16le',
+              '-ar',
+              '44100',
+              '-ac',
+              '1',
+              rawSpeechWav,
+            ]);
+            const mainSpeaker = dialogues?.[0]?.speaker?.toLowerCase().trim() || '';
+            const charMatch = mainSpeaker
+              ? project.characters.find(
+                  (c) =>
+                    c.name.toLowerCase().includes(mainSpeaker) ||
+                    mainSpeaker.includes(c.name.toLowerCase()),
+                )
+              : project.characters.find((c) => c.isPrimary) || project.characters[0];
+            const stsVoiceId = charMatch?.voiceId || routing.tts.voice || 'fr-FR-HenriNeural';
+            const elevenProvider = this.registry.getTTS('elevenlabs') as ElevenLabsProvider;
+            const stsRes = await elevenProvider.convertSpeechToSpeech({
+              inputAudioBuffer: readFileSync(rawSpeechWav),
+              inputMimeType: 'audio/wav',
+              voiceId: stsVoiceId,
+              apiKey: elevenStsKey,
+            });
+            const stsMp3 = join(workDir, `audio_${scene.order}.mp3`);
+            writeFileSync(stsMp3, stsRes.buffer);
+            audioPath = stsMp3;
+            audioDurationMs = await probeMediaDurationMs(stsMp3);
+            await recordJobLog({
+              projectId,
+              sceneId: scene.id,
+              stage: 'TTS_STS',
+              usage: {
+                provider: 'elevenlabs',
+                model: stsRes.modelUsed,
+                costUsd: stsRes.costUsd,
+                durationMs: stsRes.durationMs,
+              },
+            });
+          } catch (stsErr) {
+            console.warn(
+              `[Render STS] Scène ${scene.order}: conversion Speech-to-Speech échouée (${stsErr instanceof Error ? stsErr.message : stsErr}), repli sur l'audio natif.`,
+            );
+          }
+        } else if (scene.audioKey) {
           audioPath = join(workDir, `audio_${scene.order}.mp3`);
           await this.storage.downloadToFile(scene.audioKey, audioPath);
         } else if (!useNativeAudio) {
@@ -1060,12 +1434,12 @@ export class PipelineProcessors {
           order: scene.order,
           videoPath,
           audioPath,
-          audioDurationMs: scene.audioDurationMs ?? undefined,
+          audioDurationMs,
           useNativeAudio,
+          useHybridVoiceOverlay,
           narrationText: scene.narrationText,
-          dialogues: Array.isArray(scene.dialogues)
-            ? (scene.dialogues as unknown as DialogueLine[])
-            : undefined,
+          dialogues,
+          transitionOut: (scene.transitionOut || 'CUT') as SceneTransition,
           words: (scene.wordTimestamps as WordTimestamp[]) || [],
         });
       }
@@ -1102,6 +1476,7 @@ export class PipelineProcessors {
       const rendered = await renderProvider.renderTimeline({
         scenes: sceneInputs,
         audioMode,
+        bgmMood: (project.bgmMood || 'DRAMATIC_PIANO') as BgmMood,
         endingCtaText: project.endingCtaText || undefined,
         musicPath,
         musicVolumeDb: routing.render.musicVolumeDb ?? -18,

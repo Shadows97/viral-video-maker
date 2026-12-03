@@ -13,7 +13,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { countFrenchWords, DialogueLine, estimateSpeechSeconds, VisualBible } from '@virale/shared';
+import { countFrenchWords, DialogueLine, estimateSpeechSeconds, SceneTransition, ShotType, VisualBible } from '@virale/shared';
 import { apiFetch, ProjectDetailDto, SceneDto } from '@/lib/api';
 
 interface ScriptStageViewProps {
@@ -257,6 +257,55 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
         </div>
       )}
 
+      {/* Script Doctor v3.1 Review Banner */}
+      {project.scriptReview && (
+        <div className="space-y-2 rounded-xl border border-violet-500/35 bg-violet-950/20 p-4 text-xs text-zinc-200">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold text-violet-200">
+              <Sparkles className="h-4 w-4 text-violet-400" />
+              <span>Audit automatique Script Doctor v3.1</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-black/30 px-2.5 py-0.5 font-mono text-[11px] text-zinc-300">
+                {project.scriptReview.changes.length} correction(s) ·{' '}
+                <strong
+                  className={
+                    project.scriptReview.remainingIssues.length === 0
+                      ? 'text-emerald-300'
+                      : 'text-amber-300'
+                  }
+                >
+                  {project.scriptReview.remainingIssues.length} alerte(s)
+                </strong>
+              </span>
+              {project.scriptReview.appliedDoctorPass && (
+                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                  Relu &amp; corrigé par IA
+                </span>
+              )}
+            </div>
+          </div>
+          {project.scriptReview.changes.length > 0 && (
+            <div className="text-[11px] text-emerald-200/90">
+              <strong>Corrections appliquées :</strong>{' '}
+              {project.scriptReview.changes
+                .slice(0, 4)
+                .map((c) => `Scène ${c.sceneIndex} (${c.summary})`)
+                .join(' · ')}
+            </div>
+          )}
+          {project.scriptReview.remainingIssues.length > 0 && (
+            <div className="text-[11px] text-amber-300">
+              <strong>Points d’attention :</strong>{' '}
+              {project.scriptReview.remainingIssues
+                .slice(0, 3)
+                .map((w) => `Scène ${w.sceneIndex}: ${w.message}`)
+                .join(' · ')}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Visual Bible Editor */}
       {project.visualBible && (
         <div className="rounded-2xl border border-studio-border bg-studio-panel p-5">
@@ -331,6 +380,13 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
             const currentDialogues: DialogueLine[] = (draft.dialogues ?? scene.dialogues ?? []) as DialogueLine[];
             const currentChars: string[] = (draft.charactersInScene ?? scene.charactersInScene ?? []) as string[];
             const currentContinuity = draft.continueFromPrevious ?? scene.continueFromPrevious;
+            const currentShotType = (draft.shotType ?? scene.shotType ?? 'MCU_SPEAKER') as ShotType;
+            const currentTransition = (draft.transitionOut ?? scene.transitionOut ?? 'CUT') as SceneTransition;
+            const currentText = draft.narrationText ?? scene.narrationText;
+            const sceneWordCount = countFrenchWords(currentText);
+            const durSec = Math.max(1, draft.estimatedDurationSec ?? scene.estimatedDurationSec ?? 5);
+            const wordsPerSec = sceneWordCount / durSec;
+            const paceAlert = isAnimatedShort && (wordsPerSec > 2.6 || durSec < 3 || durSec > 8);
 
             const updateDialogues = (next: DialogueLine[]) => {
               const joined = next.map((d) => d.line_fr.trim()).filter(Boolean).join(' ');
@@ -357,7 +413,52 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                     <span className="rounded-md bg-zinc-800 px-2 py-0.5 text-[11px] font-semibold text-zinc-300">
                       {scene.beat}
                     </span>
-                    <span className="text-xs text-zinc-500">~{scene.estimatedDurationSec} s</span>
+                    {isAnimatedShort && (
+                      <select
+                        value={currentShotType}
+                        onChange={(e) =>
+                          setSceneDrafts((prev) => ({
+                            ...prev,
+                            [scene.id]: { ...prev[scene.id], shotType: e.target.value as ShotType },
+                          }))
+                        }
+                        title="Cadrage cinéma de ce plan"
+                        className="rounded-md border border-violet-500/30 bg-violet-950/30 px-1.5 py-0.5 text-[11px] font-semibold text-violet-200"
+                      >
+                        <option value="MCU_SPEAKER">MCU (Speaker)</option>
+                        <option value="TWO_SHOT">Two-Shot (2 persos)</option>
+                        <option value="ACTION_INSERT">Insert Action</option>
+                      </select>
+                    )}
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                        paceAlert
+                          ? 'border border-amber-500/40 bg-amber-950/30 text-amber-300'
+                          : 'bg-zinc-900 text-zinc-400'
+                      }`}
+                    >
+                      ~{durSec} s · {wordsPerSec.toFixed(1)} mots/s
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSceneDrafts((prev) => ({
+                          ...prev,
+                          [scene.id]: {
+                            ...prev[scene.id],
+                            transitionOut: currentTransition === 'FADE_BLACK' ? 'CUT' : 'FADE_BLACK',
+                          },
+                        }))
+                      }
+                      title="Cliquer pour basculer CUT / Fondu au noir (ellipse temporelle)"
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-bold transition ${
+                        currentTransition === 'FADE_BLACK'
+                          ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                          : 'border-studio-border bg-studio-bg text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {currentTransition === 'FADE_BLACK' ? '◼ FADE_BLACK' : '✂ CUT'}
+                    </button>
                     {isAnimatedShort && currentChars.length > 0 && (
                       <span className="rounded-md bg-fuchsia-600/20 px-2 py-0.5 text-[11px] font-medium text-fuchsia-300">
                         Persos : {currentChars.join(', ')}
@@ -464,6 +565,17 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                       }
                       placeholder="Bruitages / SFX (EN) : ex. creaking rope, elevator bell ding, squishy jam footsteps"
                       className="w-full rounded-lg border border-studio-border bg-studio-panel px-2.5 py-1.5 text-[11px] text-zinc-300"
+                    />
+                    <input
+                      value={draft.characterStateOverrideEn ?? scene.characterStateOverrideEn ?? ''}
+                      onChange={(e) =>
+                        setSceneDrafts((prev) => ({
+                          ...prev,
+                          [scene.id]: { ...prev[scene.id], characterStateOverrideEn: e.target.value },
+                        }))
+                      }
+                      placeholder="État / Tenue évolutive sur cette scène (EN) : ex. wearing torn muddy apron, glowing 95/100 forehead counter"
+                      className="w-full rounded-lg border border-fuchsia-500/20 bg-studio-panel px-2.5 py-1.5 text-[11px] text-fuchsia-200 placeholder:text-zinc-500"
                     />
                   </div>
                 )}

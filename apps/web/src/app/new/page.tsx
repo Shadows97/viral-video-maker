@@ -14,7 +14,16 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
-import type { ProjectAudioMode, ProjectFormat, ResearchResult, ResearchSourceMode } from '@virale/shared';
+import {
+  CHARACTER_STYLE_PRESETS,
+  CharacterStyleId,
+  ProjectAudioMode,
+  ProjectFormat,
+  ResearchResult,
+  ResearchSourceMode,
+  VIRAL_FORMULA_PRESETS,
+  ViralFormula,
+} from '@virale/shared';
 import { apiFetch, PresetDto, ResearchSearchResponseDto } from '@/lib/api';
 
 const SOURCE_MODE_OPTIONS: Array<{ id: ResearchSourceMode; label: string; hint: string }> = [
@@ -39,7 +48,9 @@ export default function NewProjectPage() {
   const [presetId, setPresetId] = useState<string>('');
   const [projectFormat, setProjectFormat] = useState<ProjectFormat>('FACELESS_NARRATION');
   const [audioMode, setAudioMode] = useState<ProjectAudioMode>('SINGLE_TTS');
-  const [endingCtaText, setEndingCtaText] = useState('ABONNE-TOI POUR LA SUITE');
+  const [viralFormula, setViralFormula] = useState<ViralFormula>('CLASSIC_DRAMA');
+  const [characterStyleId, setCharacterStyleId] = useState<CharacterStyleId>('FRUITS_PIXAR_CUTE');
+  const [endingCtaText, setEndingCtaText] = useState('ABONNE-TOI POUR LA PARTIE 2');
   const [visualStyleHint, setVisualStyleHint] = useState(
     'Cinématographique sombre réaliste, contraste fort, éclairage dramatique 9:16',
   );
@@ -48,11 +59,13 @@ export default function NewProjectPage() {
     setProjectFormat(fmt);
     if (fmt === 'ANIMATED_SHORT') {
       setAudioMode('NATIVE_VIDEO');
+      setCharacterStyleId('FRUITS_PIXAR_CUTE');
       setVisualStyleHint(
         'Animation 3D style Pixar/Disney chaleureuse, expressions faciales exagérées, textures riches, éclairage cinématique doré 9:16',
       );
     } else {
       setAudioMode('SINGLE_TTS');
+      setCharacterStyleId('CINEMATIC_REALISM');
       setVisualStyleHint('Cinématographique sombre réaliste, contraste fort, éclairage dramatique 9:16');
     }
   }
@@ -119,6 +132,12 @@ export default function NewProjectPage() {
     setCreating(true);
     setError(null);
     try {
+      const bgmMood =
+        viralFormula === 'ENCHANTED_ROYAL_TEST'
+          ? 'FAIRY_WONDER'
+          : viralFormula === 'FOREHEAD_COUNTER'
+            ? 'SUSPENSE_PAD'
+            : 'DRAMATIC_PIANO';
       const created = await apiFetch<{ id: string }>('/projects', {
         method: 'POST',
         body: JSON.stringify({
@@ -126,6 +145,9 @@ export default function NewProjectPage() {
           visualStyleHint,
           projectFormat,
           audioMode,
+          viralFormula,
+          bgmMood,
+          characterStyleId,
           endingCtaText: projectFormat === 'ANIMATED_SHORT' ? endingCtaText : undefined,
           presetId: presetId || undefined,
         }),
@@ -231,36 +253,95 @@ export default function NewProjectPage() {
         </div>
 
         {projectFormat === 'ANIMATED_SHORT' && (
-          <div className="grid gap-4 border-t border-studio-border pt-4 md:grid-cols-2">
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
-                Mode Audio &amp; Dialogues
+          <div className="space-y-4 border-t border-studio-border pt-4">
+            <div>
+              <span className="mb-2 block text-xs font-semibold text-fuchsia-300">
+                Formule Virale (mécanique narrative &amp; rebondissements)
               </span>
-              <select
-                value={audioMode}
-                onChange={(e) => setAudioMode(e.target.value as ProjectAudioMode)}
-                className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
-              >
-                <option value="NATIVE_VIDEO">
-                  Audio Natif Lip-Sync + Bruitages (Grok Imagine Video 1.5)
-                </option>
-                <option value="MULTI_VOICE_TTS">
-                  Multi-Voix Edge-TTS FR par personnage (Gratuit, accent FR parfait)
-                </option>
-              </select>
-            </label>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {VIRAL_FORMULA_PRESETS.map((vf) => (
+                  <button
+                    key={vf.id}
+                    type="button"
+                    onClick={() => {
+                      setViralFormula(vf.id);
+                      setCharacterStyleId(vf.recommendedStyleId);
+                    }}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      viralFormula === vf.id
+                        ? 'border-fuchsia-500 bg-fuchsia-600/20 text-white'
+                        : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 text-xs font-bold text-white">
+                      <span>{vf.name}</span>
+                      <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] text-fuchsia-300">
+                        {vf.badge}
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] text-zinc-400">{vf.description}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
 
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
-                Bandeau CTA fin d’épisode (haut de l’écran, dernier plan)
-              </span>
-              <input
-                value={endingCtaText}
-                onChange={(e) => setEndingCtaText(e.target.value)}
-                placeholder="Ex: ABONNE-TOI POUR LA SUITE"
-                className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
-              />
-            </label>
+            <div className="grid gap-4 md:grid-cols-3">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
+                  Univers visuel (13 styles dont Compteur / Cristaux)
+                </span>
+                <select
+                  value={characterStyleId}
+                  onChange={(e) => setCharacterStyleId(e.target.value as CharacterStyleId)}
+                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
+                >
+                  {CHARACTER_STYLE_PRESETS.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name} ({st.badge})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
+                  Mode Audio &amp; Dialogues
+                </span>
+                <select
+                  value={audioMode}
+                  onChange={(e) => setAudioMode(e.target.value as ProjectAudioMode)}
+                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
+                >
+                  <option value="NATIVE_VIDEO">
+                    Audio Natif Lip-Sync + SFX (Grok 1.5)
+                  </option>
+                  <option value="HYBRID_LIPSYNC_TTS">
+                    Hybrid Lip-Sync + Voix Fixes (Gemini / ElevenLabs / Edge)
+                  </option>
+                  <option value="NATIVE_LIPSYNC_STS">
+                    Native Lip-Sync + ElevenLabs STS 1:1 (Timbre verouillé)
+                  </option>
+                  <option value="MULTI_VOICE_TTS">
+                    Multi-Voix FR (Gemini TTS / ElevenLabs / Edge-TTS)
+                  </option>
+                  <option value="SINGLE_TTS">
+                    Voix Off Unique narrative
+                  </option>
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
+                  CTA fin d’épisode (centré 1,9 s à la fin)
+                </span>
+                <input
+                  value={endingCtaText}
+                  onChange={(e) => setEndingCtaText(e.target.value)}
+                  placeholder="Ex: ABONNE-TOI POUR LA PARTIE 2"
+                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
+                />
+              </label>
+            </div>
           </div>
         )}
       </div>

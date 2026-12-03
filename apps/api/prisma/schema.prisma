@@ -62,9 +62,19 @@ model Project {
   sourceContent       String
   sourceUrl           String?
   visualStyleHint     String?
-  projectFormat       String            @default("FACELESS_NARRATION")
-  audioMode           String            @default("SINGLE_TTS")
-  signaturePropEn     String?
+  projectFormat          String            @default("FACELESS_NARRATION")
+  audioMode              String            @default("SINGLE_TTS")
+  viralFormula           String?
+  parentProjectId        String?
+  episodeNumber          Int               @default(1)
+  previousEpisodeSummary String?
+  bgmMood                String            @default("AUTO")
+  scriptReview           Json?
+  qaEnabled              Boolean           @default(true)
+  qaMaxAutoRetries       Int               @default(1)
+  qaBudgetUsd            Float             @default(1.5)
+  qaMinScore             Float             @default(7.0)
+  signaturePropEn        String?
   endingCtaText       String?
   status              String            @default("DRAFT")
   currentStage        String            @default("TOPIC")
@@ -109,7 +119,9 @@ model CharacterOption {
   visualDescriptionEn String
   portraitPromptEn    String
   consistencyTokensEn String
+  vocalProfileEn      String?
   voiceId             String?
+  voiceSampleKey      String?
   isPrimary           Boolean  @default(false)
   imageKey            String?
   isSelected          Boolean  @default(false)
@@ -125,20 +137,27 @@ model Scene {
   id                   String   @id @default(cuid())
   projectId            String
   project              Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  order                Int
-  beat                 String   @default("TENSION")
-  narrationText        String
-  estimatedDurationSec Float    @default(3.5)
-  imagePrompt          String
-  motionPrompt         String
-  charactersInScene    Json?
-  dialogues            Json?
-  sfxEn                String?
-  continueFromPrevious Boolean  @default(false)
-  imageKey             String?
-  videoKey             String?
-  videoMode            String   @default("AI")
-  audioKey             String?
+  order                    Int
+  beat                     String   @default("TENSION")
+  shotType                 String   @default("MCU_SPEAKER")
+  narrationText            String
+  estimatedDurationSec     Float    @default(4.0)
+  imagePrompt              String
+  motionPrompt             String
+  charactersInScene        Json?
+  dialogues                Json?
+  sfxEn                    String?
+  characterStateOverrideEn String?
+  transitionOut            String   @default("CUT")
+  continueFromPrevious     Boolean  @default(false)
+  imageKey                 String?
+  videoKey                 String?
+  videoMode                String   @default("AI")
+  qaStatus                 String   @default("PENDING")
+  qaScore                  Float?
+  qaIssues                 Json?
+  videoAttempts            Int      @default(0)
+  audioKey                 String?
   audioDurationMs      Int?
   wordTimestamps       Json?
   status               String   @default("PENDING")

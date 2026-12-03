@@ -12,6 +12,9 @@ export const CharacterSheetModeEnum = z.enum([
 export type CharacterSheetMode = z.infer<typeof CharacterSheetModeEnum>;
 
 export const CharacterStyleIdEnum = z.enum([
+  'FRUITS_SOCIAL_COUNTER',
+  'CRYSTAL_GEMS_3D',
+  'ELEMENTAL_ROYAL_3D',
   'FRUITS_STEAMPUNK_SKY',
   'FRUITS_GATSBY_1920',
   'FRUITS_DARK_FANTASY',
@@ -39,7 +42,106 @@ export interface CharacterStylePreset {
   sheetBackgroundEn: string;
 }
 
+export interface ViralFormulaPreset {
+  id: 'CLASSIC_DRAMA' | 'FOREHEAD_COUNTER' | 'COMPLEX_TRANSFORMATION' | 'ENCHANTED_ROYAL_TEST';
+  name: string;
+  badge: string;
+  description: string;
+  recommendedStyleId: CharacterStyleId;
+  scriptDirectiveFr: string;
+}
+
+export const VIRAL_FORMULA_PRESETS: ViralFormulaPreset[] = [
+  {
+    id: 'CLASSIC_DRAMA',
+    name: 'Drame / Karma & Rédemption',
+    badge: 'Classique',
+    description: 'Humiliation initiale, acte de bonté inattendu, retournement de statut et revanche morale.',
+    recommendedStyleId: 'FRUITS_PIXAR_CUTE',
+    scriptDirectiveFr:
+      'Mécanique Drame & Karma : le plan 1 est une humiliation visible. Un geste sincère est montré, pas raconté. Le retournement vient de ce geste, pas d’un pouvoir. La dernière réplique est une question, pas le résumé de la morale.',
+  },
+  {
+    id: 'FOREHEAD_COUNTER',
+    name: 'Compteur Social LED sur le Front',
+    badge: 'Ultra-Viral',
+    description: 'Chaque personnage affiche un compteur numérique LED sur le front (fortune en €, mots restants, loyauté) avec révélation choc.',
+    recommendedStyleId: 'FRUITS_SOCIAL_COUNTER',
+    scriptDirectiveFr:
+      'Mécanique Compteur Frontal : chaque personnage a sur le front un petit badge LED noir à chiffres dorés (ex: "17", "12", puis "67000000"). Cite la valeur exacte dans chaque image_prompt_en. Quand elle change, répète la nouvelle valeur dans character_state_override_en de tous les plans suivants. Ces chiffres sont les seuls glyphes autorisés. Le saut de valeur est le retournement, préparé par un geste déjà vu.',
+  },
+  {
+    id: 'COMPLEX_TRANSFORMATION',
+    name: 'Complexe Physique, Opération & Partie 2',
+    badge: 'Série Partie 1/2',
+    description: 'Un héros moqué pour une particularité physique consulte un spécialiste — réveil sous bandages au cliffhanger (« Partie 2 »).',
+    recommendedStyleId: 'CRYSTAL_GEMS_3D',
+    scriptDirectiveFr:
+      'Mécanique Complexe & Transformation : le trait moqué est visible dès le plan 1. Deux rejets concrets, pas une liste. L’opération est un FADE_BLACK. Au réveil, character_state_override_en décrit les bandages et reste sur tous les plans suivants. La partie 1 s’arrête avant de les retirer, sur une question. Les larmes seulement là.',
+  },
+  {
+    id: 'ENCHANTED_ROYAL_TEST',
+    name: 'Conte Royal & Objet Enchanté',
+    badge: 'Conte Épique',
+    description: 'Un objet magique (anneau, couronne, épée) rejette le prétendant arrogant et choisit l’humble artisan au cœur pur.',
+    recommendedStyleId: 'ELEMENTAL_ROYAL_3D',
+    scriptDirectiveFr:
+      'Mécanique Conte & Élu Pur : un prétendant royal arrogant et corrompu tente de s’emparer d’un artefact enchanté (qui le rejette de façon comique/spectaculaire), tandis que l’humble travailleur désintéressé est choisi par la magie.',
+  },
+];
+
 export const CHARACTER_STYLE_PRESETS: CharacterStylePreset[] = [
+  {
+    id: 'FRUITS_SOCIAL_COUNTER',
+    name: 'Fruits Humains + Compteur Social LED',
+    category: 'Fruits & Objets 3D',
+    badge: '@dramafruit Viral',
+    description:
+      'Corps humains adultes habillés + têtes fruits/légumes ultra-expressives avec petit compteur numérique LED noir/or sur le front (fortune €, score).',
+    accentGradient: 'from-amber-500/35 to-purple-700/35',
+    artDirectionEn:
+      'High-end 3D Pixar/Illumination animated drama series style (@dramafruit aesthetic), full-height proportional adult human bodies with realistic shoulders, hands, and contemporary French urban fashion (tailored coats, floral cardigans, waiter vests, business suits), topped with expressive anthropomorphic fruit and vegetable heads (grape cluster hair, glossy plum head, bell pepper, carrot with leafy top, lettuce curls) featuring a sleek small black digital LED badge on the forehead displaying glowing gold numbers/euros, cinematic warm Parisian/Lyon street & interior lighting, crisp 8K 3D textures.',
+    rules: [
+      'Corps humains adultes 1:1 complets et habillés + tête/peau de fruit ou légume ultra-expressive.',
+      'Petit écran numérique LED noir à chiffres dorés net sur le front de chaque personnage.',
+      'Prénoms signatures mémorables (Raisina, Prunito, Poivrona, Carottin, Dattino, Laitina).',
+    ],
+    sheetBackgroundEn: 'plain light grey studio background',
+  },
+  {
+    id: 'CRYSTAL_GEMS_3D',
+    name: 'Humains Cristaux & Pierres Précieuses',
+    category: 'Fruits & Objets 3D',
+    badge: 'Cristal 3D',
+    description:
+      'Personnages 3D à peau de cristal facetté translucide (topaze ambré, saphir bleu, émeraude, améthyste, opale irisée, grenat) dans des décors réalistes.',
+    accentGradient: 'from-amber-400/35 to-blue-600/35',
+    artDirectionEn:
+      'High-budget 3D Pixar/Disney animated cinema style, stylized human characters whose entire skin and facial structure are sculpted from translucent faceted gemstones and crystals (warm amber topaz, deep royal blue sapphire, emerald green crystal with crystalline braids, purple amethyst, glossy red garnet, iridescent pearl opal) with subsurface light refraction, wearing crisp contemporary human outfits (barber apron, trench coat, doctor lab coat, casual shirt), expressive eyes and eyebrows, warm cinematic lighting.',
+    rules: [
+      'Peau 100 % minérale/cristalline facettée et translucide propre à chaque personnage (topaze, saphir, émeraude, améthyste, opale).',
+      'Corps et vêtements humains contemporains impeccablement coupés, proportions adultes 1:1.',
+      'Prénoms-cristaux mémorables (Topazito, Saphirella, Emeraudo, Amethyste).',
+    ],
+    sheetBackgroundEn: 'plain light grey studio background',
+  },
+  {
+    id: 'ELEMENTAL_ROYAL_3D',
+    name: 'Conte Royal Éléments, Métaux & Magie',
+    category: 'Fruits & Objets 3D',
+    badge: 'Conte 3D',
+    description:
+      'Héros élémentaires féeriques : artisan de cuivre, prince de lave et flammes, reine de marbre doré kintsugi, dame de nuit étoilée et enfant d’eau.',
+    accentGradient: 'from-orange-500/35 to-indigo-700/35',
+    artDirectionEn:
+      'Enchanted 3D Disney/DreamWorks fairy-tale cinema style, full-proportioned stylized characters made of living elements and precious materials (warm brushed metallic copper artisan skin, cracked black volcanic obsidian skin with glowing magma veins and living fire hair, ivory porcelain-marble royal skin with golden kintsugi veins, deep starry night-sky cosmic blue skin with glowing constellations, translucent turquoise water skin), dressed in detailed royal tunics, capes, and artisan vests, magical moonlight & warm lantern glow.',
+    rules: [
+      'Chaque personnage incarne un élément/matériau distinct (cuivre, lave/feu, marbre doré, cosmos étoilé, eau translucide).',
+      'Proportions humaines royales/artisanes élancées, costumes de conte riches en détails.',
+      'Prénoms signatures féeriques (Cuivrino, Bresandro, Lunela, Aquarella).',
+    ],
+    sheetBackgroundEn: 'plain light grey studio background',
+  },
   {
     id: 'FRUITS_STEAMPUNK_SKY',
     name: 'Fruits Steampunk & Îles Célestes',

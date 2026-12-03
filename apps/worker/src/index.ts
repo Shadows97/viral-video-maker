@@ -56,7 +56,15 @@ async function bootstrap() {
     new Worker(
       QUEUE_NAMES.AUDIO,
       async (job) => {
-        await processors.handleSynthesizeProjectAudio(job.data.projectId);
+        if (job.name === 'preview-character-voice') {
+          await processors.handlePreviewCharacterVoice(
+            job.data.projectId,
+            job.data.characterId,
+            job.data.sampleText,
+          );
+        } else {
+          await processors.handleSynthesizeProjectAudio(job.data.projectId);
+        }
       },
       { connection: redisConnection, concurrency: 2 },
     ),

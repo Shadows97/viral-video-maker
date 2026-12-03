@@ -80,6 +80,50 @@ export async function xaiChatJson(params: {
   };
 }
 
+export async function xaiVisionJson(params: {
+  apiKey: string;
+  baseUrl?: string;
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+  images: Array<{ buffer: Buffer; mimeType?: string }>;
+  temperature?: number;
+}): Promise<{ json: unknown; inputTokens?: number; outputTokens?: number }> {
+  const baseUrl = getXaiBaseUrl(params.baseUrl);
+  const userContent: Array<Record<string, unknown>> = params.images.map((img) => ({
+    type: 'image_url',
+    image_url: {
+      url: `data:${img.mimeType || 'image/jpeg'};base64,${img.buffer.toString('base64')}`,
+    },
+  }));
+  userContent.push({ type: 'text', text: params.userPrompt });
+
+  const data = await xaiFetchJson<{
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  }>(`${baseUrl}/chat/completions`, params.apiKey, {
+    method: 'POST',
+    body: {
+      model: params.model,
+      temperature: params.temperature ?? 0.2,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: params.systemPrompt },
+        { role: 'user', content: userContent },
+      ],
+    },
+    timeoutMs: 90_000,
+    maxAttempts: 2,
+  });
+
+  const content = data.choices?.[0]?.message?.content || '';
+  return {
+    json: extractJson(content),
+    inputTokens: data.usage?.prompt_tokens,
+    outputTokens: data.usage?.completion_tokens,
+  };
+}
+
 export function extractJson(raw: string): unknown {
   const cleaned = raw
     .replace(/^```json\s*/i, '')

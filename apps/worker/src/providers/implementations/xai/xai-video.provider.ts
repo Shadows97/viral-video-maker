@@ -152,6 +152,11 @@ export class XaiVideoProvider implements IVideoProvider {
     if (activeDialogues.length === 1) {
       const d = activeDialogues[0];
       const speaker = d.speaker.trim();
+      const vocalProfile =
+        req.speakerVocalProfiles?.[speaker] ||
+        req.speakerVocalProfiles?.[speaker.toLowerCase()] ||
+        '';
+      const vocalTag = vocalProfile ? `, vocal timbre [${vocalProfile}]` : '';
       const silentOthers = (req.visibleCharacters || [])
         .map((c) => c.trim())
         .filter((c) => c && c.toLowerCase() !== speaker.toLowerCase());
@@ -161,14 +166,16 @@ export class XaiVideoProvider implements IVideoProvider {
           : ' Any other visible character listens silently without moving their lips.';
 
       parts.push(
-        `Exclusive synchronized French lip-sync: ONLY ${speaker} (${d.emotion || 'expressive'}) moves their lips and speaks clearly in natural-paced French: "${d.line_fr.trim()}".${listenerClause}`,
+        `Exclusive synchronized French lip-sync: ONLY ${speaker} (${d.emotion || 'expressive'}${vocalTag}) moves their lips and speaks clearly in natural-paced French: "${d.line_fr.trim()}".${listenerClause}`,
       );
     } else if (activeDialogues.length > 1) {
       const turns = activeDialogues
-        .map(
-          (d, idx) =>
-            `Turn ${idx + 1}: ONLY ${d.speaker.trim()} (${d.emotion || 'expressive'}) speaks in clear French: "${d.line_fr.trim()}" while others keep their mouths closed`,
-        )
+        .map((d, idx) => {
+          const spk = d.speaker.trim();
+          const vp =
+            req.speakerVocalProfiles?.[spk] || req.speakerVocalProfiles?.[spk.toLowerCase()] || '';
+          return `Turn ${idx + 1}: ONLY ${spk} (${d.emotion || 'expressive'}${vp ? `, ${vp}` : ''}) speaks in clear French: "${d.line_fr.trim()}" while others keep their mouths closed`;
+        })
         .join('; ');
       parts.push(`Sequential turn-taking French lip-sync dialogue: ${turns}.`);
     } else {
@@ -178,7 +185,10 @@ export class XaiVideoProvider implements IVideoProvider {
     if (req.sfxEn) {
       parts.push(`Clean foley & ambient soundscape: ${req.sfxEn}.`);
     }
-    parts.push('No on-screen text, no subtitles, no speech bubbles, no watermarks.');
+    if (req.qaFeedbackHintEn?.trim()) {
+      parts.push(`CRITICAL QA CORRECTION: ${req.qaFeedbackHintEn.trim()}`);
+    }
+    parts.push('No on-screen subtitle text, no speech bubbles, no watermarks.');
     return parts.join(' ');
   }
 }

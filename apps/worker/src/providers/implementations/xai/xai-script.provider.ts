@@ -7,23 +7,50 @@ import {
   DEFAULT_CHARACTER_SYSTEM_PROMPT,
   DEFAULT_DIALOGUE_SCRIPT_SYSTEM_PROMPT,
   DEFAULT_MULTI_CHARACTER_SYSTEM_PROMPT,
+  DEFAULT_SCRIPT_DOCTOR_SYSTEM_PROMPT,
   DEFAULT_SCRIPT_SYSTEM_PROMPT,
   DEFAULT_THUMBNAIL_SYSTEM_PROMPT,
   estimateCostUsd,
+  GeneratedStoryboardWithReview,
   getCharacterStylePreset,
   IScriptProvider,
+  lintStoryboard,
   ProviderExecutionContext,
   ProviderResult,
   ScriptRequest,
+  StoryboardReviewChange,
   stripFrenchAccents,
   StructuredStoryboard,
   StructuredStoryboardSchema,
   ThumbnailConcept,
   ThumbnailConceptsResponseSchema,
   ThumbnailProposalRequest,
+  VIRAL_FORMULA_PRESETS,
 } from '@virale/shared';
 import { z } from 'zod';
 import { xaiChatJson } from './xai-client';
+
+function normalizeStoryboardComputedFields(raw: StructuredStoryboard): StructuredStoryboard {
+  const normalizedScenes = raw.scenes.map((s, idx) => {
+    const derivedNarration =
+      s.dialogues && s.dialogues.length > 0
+        ? s.dialogues.map((d) => d.line_fr.trim()).filter(Boolean).join(' ')
+        : s.narration_fr.trim();
+    return {
+      ...s,
+      index: idx + 1,
+      narration_fr: derivedNarration || s.narration_fr,
+    };
+  });
+  const computedFull = normalizedScenes.map((s) => s.narration_fr).join(' ');
+  const realWords = countFrenchWords(computedFull);
+  return {
+    ...raw,
+    full_voiceover_fr: computedFull,
+    word_count: realWords,
+    scenes: normalizedScenes,
+  };
+}
 
 export class XaiScriptProvider implements IScriptProvider {
   readonly name = 'xai';
@@ -31,7 +58,7 @@ export class XaiScriptProvider implements IScriptProvider {
   async generateScript(
     req: ScriptRequest,
     ctx: ProviderExecutionContext,
-  ): Promise<ProviderResult<StructuredStoryboard>> {
+  ): Promise<ProviderResult<GeneratedStoryboardWithReview>> {
     if (!ctx.apiKey) throw new Error('Clé API xAI manquante.');
     const model = ctx.model || 'grok-4.20-0309-non-reasoning';
     const isShort = req.projectFormat === 'ANIMATED_SHORT';
@@ -67,25 +94,7 @@ export class XaiScriptProvider implements IScriptProvider {
 
       const check = StructuredStoryboardSchema.safeParse(res.json);
       if (check.success) {
-        const normalizedScenes = check.data.scenes.map((s, idx) => {
-          const derivedNarration =
-            s.dialogues && s.dialogues.length > 0
-              ? s.dialogues.map((d) => d.line_fr.trim()).filter(Boolean).join(' ')
-              : s.narration_fr.trim();
-          return {
-            ...s,
-            index: idx + 1,
-            narration_fr: derivedNarration || s.narration_fr,
-          };
-        });
-        const computedFull = normalizedScenes.map((s) => s.narration_fr).join(' ');
-        const realWords = countFrenchWords(computedFull);
-        parsed = {
-          ...check.data,
-          full_voiceover_fr: computedFull,
-          word_count: realWords,
-          scenes: normalizedScenes,
-        };
+        parsed = normalizeStoryboardComputedFields(check.data);
         break;
       }
       lastErr = JSON.stringify(check.error.flatten());
@@ -95,8 +104,84 @@ export class XaiScriptProvider implements IScriptProvider {
       throw new Error(`Échec validation storyboard Grok: ${lastErr}`);
     }
 
+    // Run deterministic linter + automatic Script Doctor review pass
+    let issues = lintStoryboard(parsed);
+    let appliedDoctorPass = false;
+    let doctorChanges: StoryboardReviewChange[] = [];
+
+    const shouldRunDoctor =
+      req.enableScriptDoctor !== false && (isShort || issues.some((i) => i.severity === 'error'));
+
+    if (shouldRunDoctor) {
+      try {
+        console.log(
+          `[ScriptDoctor] Reviewing storyboard (${parsed.scenes.length} scenes, ${issues.length} lint findings)...`,
+        );
+        const doctorRes = await xaiChatJson({
+          apiKey: ctx.apiKey,
+          baseUrl: ctx.baseUrl,
+          model,
+          temperature: 0.3,
+          systemPrompt: DEFAULT_SCRIPT_DOCTOR_SYSTEM_PROMPT,
+          userPrompt: `Source / Synopsis original :
+"""
+${req.sourceContent}
+"""
+
+Anomalies détectées par le linter déterministe (${issues.length}) :
+${issues.length > 0 ? issues.map((i) => `- Scène ${i.sceneIndex} [${i.code}]: ${i.message}`).join('\n') : '- Aucune erreur syntaxique, mais vérifie impérativement la cohérence des locuteurs (qui parle à qui), l’absence d’ellipse et les transitions.'}
+
+Storyboard JSON à vérifier et corriger :
+${JSON.stringify(parsed, null, 2)}`,
+        });
+        totalIn += doctorRes.inputTokens || 0;
+        totalOut += doctorRes.outputTokens || 0;
+
+        const docObj = doctorRes.json as {
+          storyboard?: unknown;
+          changes?: Array<{ sceneIndex?: number; field?: string; summary?: string }>;
+        };
+        const candidateRaw = docObj?.storyboard ?? doctorRes.json;
+        const candidateCheck = StructuredStoryboardSchema.safeParse(candidateRaw);
+        if (candidateCheck.success) {
+          const candidate = normalizeStoryboardComputedFields(candidateCheck.data);
+          const nextIssues = lintStoryboard(candidate);
+          const prevErrors = issues.filter((i) => i.severity === 'error').length;
+          const nextErrors = nextIssues.filter((i) => i.severity === 'error').length;
+          if (nextErrors <= prevErrors) {
+            parsed = candidate;
+            issues = nextIssues;
+            appliedDoctorPass = true;
+            doctorChanges = (docObj?.changes || [])
+              .filter((c) => c && c.summary)
+              .map((c) => ({
+                sceneIndex: Number(c.sceneIndex || 0),
+                field: String(c.field || 'scene'),
+                summary: String(c.summary),
+              }));
+            console.log(
+              `[ScriptDoctor] Applied ${doctorChanges.length} fix(es), remaining issues=${issues.length}`,
+            );
+          }
+        }
+      } catch (err) {
+        console.warn(
+          `[ScriptDoctor] Review pass skipped on warning: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+
+    const finalWithReview: GeneratedStoryboardWithReview = {
+      ...parsed,
+      review_summary: {
+        appliedDoctorPass,
+        changes: doctorChanges,
+        remainingIssues: issues,
+      },
+    };
+
     return {
-      data: parsed,
+      data: finalWithReview,
       usage: {
         provider: this.name,
         model,
@@ -146,16 +231,25 @@ Retourne STRICTEMENT un objet JSON au format exact :
   }
 
   private buildAnimatedShortPrompt(req: ScriptRequest): string {
-    return `Titre / Concept de départ : ${req.title || 'Court-métrage 3D viral'}
-Style visuel 3D souhaité : ${req.visualStyleHint || 'Animation 3D style Pixar/Disney ultra-expressive, textures riches, cadrage vertical 9:16'}
-Durée cible OBLIGATOIRE (> 60 s pour monétisation TikTok) : 13 à 15 scènes de 5.0 secondes chacune (~65 à 72 secondes au montage, 130 à 160 mots parlés).
-Règles critiques de découpage :
-- 1 SEUL locuteur par scène de 5 s (6 à 11 mots naturels), ou 2 répliques éclair ≤ 10 mots au total. JAMAIS 3 locuteurs dans une même scène (utilise champ / contre-champ sur 2 scènes consécutives avec continue_from_previous: true).
-- Progression équilibrée des beats : HOOK -> OPEN_LOOP -> TENSION -> REHOOK_TWIST -> CLIMAX -> CLIFFHANGER/OUTRO (jamais plus de 4 scènes consécutives avec le même beat ; résous explicitement chaque promesse ou trahison du synopsis).
-- 1 SEUL espace physique cohérent par image_prompt_en (jamais intérieur voiture + extérieur rue mélangés), échelle 1:1 réaliste (véhicules/portes taille réelle adulte, jamais jouet), tenue exacte rappelée pour chaque personnage présent, 15 % d'espace au-dessus des têtes/couronnes.
-- motion_prompt_en = 1 plan continu subtil sans coupe (PAS de whip pan, PAS de outside-to-inside, PAS de pan vers le bas qui coupe les visages).
+    const formula = VIRAL_FORMULA_PRESETS.find((f) => f.id === req.viralFormula);
+    const formulaBlock = formula
+      ? `\nMécanique Virale imposée (${formula.name}) :\n${formula.scriptDirectiveFr}\n`
+      : '';
+    const sequelBlock = req.previousEpisodeContext?.trim()
+      ? `\nCONTEXTE SUITE DIRECTE (ÉPISODE ${req.episodeNumber || 2}) — conserve EXACTEMENT les mêmes noms de personnages, personnalités et reprends l'histoire immédiatement après le cliffhanger précédent :\n"""\n${req.previousEpisodeContext.trim()}\n"""\n`
+      : '';
 
-Inspiration / histoire source (à adapter en mini-épisode complet, cohérent et captivant) :
+    return `Titre / Concept de départ : ${req.title || 'Court-métrage 3D viral'}${req.episodeNumber && req.episodeNumber > 1 ? ` (Partie ${req.episodeNumber})` : ''}
+Style visuel 3D souhaité : ${req.visualStyleHint || 'Animation 3D style @dramafruit / Pixar ultra-expressive, corps humains adultes proportionnés 1:1, cadrage vertical 9:16'}
+Durée cible OBLIGATOIRE (> 60 s pour monétisation TikTok) : 15 à 19 plans rythmés de 3.0 à 6.0 secondes (~64 à 72 secondes au montage, 135 à 175 mots parlés).${formulaBlock}${sequelBlock}
+Règles critiques de découpage :
+- Varie les durées (3 à 6 s) et le cadrage shot_type : "MCU_SPEAKER" (champ/contre-champ sur celui qui parle), "TWO_SHOT" (confrontation à 2), "ACTION_INSERT" (1 à 2 gros plans de 3 s sur un geste clé : ticket déchiré, bague rendue, compteur).
+- 1 SEUL locuteur par plan (5 à 12 mots naturels, <= 2.4 mots/s), ou 2 répliques éclair <= 10 mots. JAMAIS 3 locuteurs dans le même plan !
+- VÉRIFICATION STRICTE DU SPEAKER : "speaker" est TOUJOURS celui qui dit "je/mon", JAMAIS la personne interpellée !
+- Utilise transition_out="FADE_BLACK" lors d'une opération, d'un saut dans le temps ("Une semaine plus tard") ou d'un changement majeur d'acte ; sinon "CUT".
+- Utilise character_state_override_en dès qu'un personnage change de tenue/état (ex: blouse d'hôpital + bandages, perte de cape, changement de compteur LED sur le front).
+
+Inspiration / histoire source (à adapter en épisode complet, logique et captivant) :
 """
 ${req.sourceContent}
 """
@@ -164,24 +258,26 @@ Retourne STRICTEMENT un objet JSON au format exact :
 {
   "title_fr": "...",
   "full_voiceover_fr": "...",
-  "word_count": 145,
-  "signature_prop_en": "Optional recurring prop in English (include in image_prompt_en ONLY when physically carried by its owner)",
-  "ending_cta_fr": "ABONNE-TOI POUR LA SUITE",
+  "word_count": 155,
+  "bgm_mood": "DRAMATIC_PIANO",
+  "signature_prop_en": "Optional recurring prop in English",
+  "ending_cta_fr": "Abonne-toi pour la partie ${(req.episodeNumber || 1) + 1}",
   "visual_bible_en": {
-    "art_style": "Pixar/Disney 3D stylized animation, crisp skin/cloth textures, expressive faces",
+    "art_style": "Pixar/Disney 3D stylized animation, proportional adult human bodies, expressive material/fruit heads",
     "color_palette": "Rich cinematic colors adapting naturally to each scene's mood",
-    "lighting": "Volumetric 3D global illumination adapting naturally to each scene's time-of-day and weather (do NOT force golden hour onto rainy night scenes)",
+    "lighting": "Volumetric 3D global illumination adapting naturally to each scene's time-of-day and weather",
     "character_sheet": "Summary of main cast and their exact signature outfits & colors",
-    "environment_rules": "All episode locations with strict 1:1 realistic human-proportioned scale for vehicles, doors, and furniture"
+    "environment_rules": "Authentic French urban/story locations with strict 1:1 realistic human-proportioned scale"
   },
   "cast_plan": [
     {
-      "name": "NomExactDuProtagoniste",
+      "name": "NomSignatureDuProtagoniste",
       "role": "Protagoniste",
-      "archetype": "Héroïne / Héros courageux et expressif",
+      "archetype": "Héroïne / Héros expressif",
       "visual_description_en": "...",
       "portrait_prompt_en": "Vertical 9:16 3D character reference portrait of ..., three-quarter view with 15-20% headroom above head/crown, neutral studio backdrop, no text",
       "consistency_tokens_en": "...",
+      "vocal_profile_en": "Warm emotional 24yo French female soprano voice, expressive delivery",
       "voice_id": "fr-FR-EloiseNeural",
       "is_primary": true
     }
@@ -190,16 +286,19 @@ Retourne STRICTEMENT un objet JSON au format exact :
     {
       "index": 1,
       "beat": "HOOK",
+      "shot_type": "TWO_SHOT",
       "narration_fr": "Réplique exacte prononcée à la 1re personne par le speaker...",
-      "estimated_duration": 5.0,
-      "characters_in_scene": ["NomExactDuProtagoniste"],
+      "estimated_duration": 4.0,
+      "characters_in_scene": ["NomSignatureDuProtagoniste"],
       "dialogues": [
-        { "speaker": "NomExactDuProtagoniste", "line_fr": "Réplique exacte prononcée à la 1re personne par le speaker...", "emotion": "heartbroken tearful" }
+        { "speaker": "NomSignatureDuProtagoniste", "line_fr": "Réplique exacte prononcée à la 1re personne par le speaker...", "emotion": "heartbroken tearful" }
       ],
-      "sfx_en": "Steady rain on cobblestones, distant city thunder",
+      "sfx_en": "Subtle dramatic swell, bustling Parisian street ambience",
+      "character_state_override_en": "",
+      "transition_out": "CUT",
       "continue_from_previous": false,
-      "image_prompt_en": "Vertical 9:16 eye-level medium shot with 15% headroom above head/crown: <NomExactDuProtagoniste> (...) wearing (...) in a rainy night street...",
-      "motion_prompt_en": "Slow subtle push-in keeping the character's full head and expressive face centered in frame as they speak emotionally, raindrops falling, no camera cuts"
+      "image_prompt_en": "Vertical 9:16 eye-level medium shot with 15% headroom above head: <NomSignatureDuProtagoniste> (...) wearing (...) in front of French cafe...",
+      "motion_prompt_en": "Slow subtle push-in keeping the character's full head and expressive face centered in frame as they speak emotionally, no camera cuts"
     }
   ]
 }`;

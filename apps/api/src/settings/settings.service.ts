@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import {
+  ALL_VOICE_OPTIONS,
   DEFAULT_CHARACTER_SYSTEM_PROMPT,
   DEFAULT_DIALOGUE_SCRIPT_SYSTEM_PROMPT,
   DEFAULT_RESEARCH_SYSTEM_PROMPT,
@@ -7,7 +8,6 @@ import {
   DEFAULT_SCRIPT_SYSTEM_PROMPT,
   DEFAULT_SUBTITLE_STYLE,
   DEFAULT_THUMBNAIL_SYSTEM_PROMPT,
-  FRENCH_EDGE_VOICES,
   PipelineRoutingConfigSchema,
   PROMPT_ENGINE_VERSION,
   PROVIDER_CATALOG,
@@ -104,7 +104,7 @@ export class SettingsService implements OnModuleInit {
       dialogueScriptSystemPrompt:
         setting.dialogueScriptSystemPrompt || DEFAULT_DIALOGUE_SCRIPT_SYSTEM_PROMPT,
       providerCatalog: PROVIDER_CATALOG,
-      frenchVoices: FRENCH_EDGE_VOICES,
+      frenchVoices: ALL_VOICE_OPTIONS,
       defaultPrompts: {
         researchSystemPrompt: DEFAULT_RESEARCH_SYSTEM_PROMPT,
         scriptSystemPrompt: DEFAULT_SCRIPT_SYSTEM_PROMPT,

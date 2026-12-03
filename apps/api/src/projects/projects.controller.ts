@@ -9,7 +9,10 @@ import {
   Post,
   Query,
   Sse,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Observable } from 'rxjs';
 import { projectEventsChannel } from '@virale/shared';
 import { QueueService } from '../queue/queue.service';
@@ -116,6 +119,33 @@ export class ProjectsController {
   @Post(':id/characters/:charId/select')
   selectCharacter(@Param('id') id: string, @Param('charId') charId: string) {
     return this.projects.selectCharacter(id, charId);
+  }
+
+  @Post(':id/characters/:charId/voice-sample')
+  @UseInterceptors(FileInterceptor('file'))
+  uploadCharacterVoiceSample(
+    @Param('id') id: string,
+    @Param('charId') charId: string,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.projects.uploadCharacterVoiceSample(id, charId, file);
+  }
+
+  @Post(':id/characters/:charId/preview-voice')
+  previewCharacterVoice(
+    @Param('id') id: string,
+    @Param('charId') charId: string,
+    @Body() body?: { sampleText?: string },
+  ) {
+    return this.projects.triggerPreviewCharacterVoice(id, charId, body?.sampleText);
+  }
+
+  @Post(':id/create-sequel')
+  createSequel(
+    @Param('id') id: string,
+    @Body() body?: { newHookConcept?: string; title?: string },
+  ) {
+    return this.projects.createSequelProject(id, body);
   }
 
   @Post(':id/characters/skip')
