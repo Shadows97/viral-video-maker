@@ -49,7 +49,7 @@ export class XaiImageProvider implements IImageProvider {
     if (refs.length > 0) {
       try {
         const refMappingLines = refs.map((r, idx) => `- <IMAGE_${idx}>: ${r.label}`).join('\n');
-        const multiPrompt = `Reference images mapping:\n${refMappingLines}\nStrictly preserve the exact visual identity, facial features, clothing, and style of the referenced characters/scene. Scene to generate: ${enrichedPrompt}`;
+        const multiPrompt = `Reference images mapping:\n${refMappingLines}\nStrictly preserve the exact visual identity, facial anatomy, headwear/crown, and outfit colors/design of each referenced character, as well as environment continuity when a previous shot is provided. Scene to generate: ${enrichedPrompt}`;
 
         const imagesPayload = refs.map((r) => ({
           url: `data:${r.mimeType || 'image/png'};base64,${r.buffer.toString('base64')}`,
@@ -131,19 +131,31 @@ export class XaiImageProvider implements IImageProvider {
 
   private buildConsistentPrompt(req: ImageRequest): string {
     const parts: string[] = [];
-    if (req.visualBible) {
+    if (req.artDirectionOverrideEn) {
+      parts.push(`Master Art Style: ${req.artDirectionOverrideEn}`);
+    } else if (req.visualBible) {
       parts.push(`Style: ${req.visualBible.art_style}.`);
-      parts.push(`Palette: ${req.visualBible.color_palette}.`);
-      parts.push(`Lighting: ${req.visualBible.lighting}.`);
+    }
+    if (req.visualBible) {
+      parts.push(`Color & render quality: ${req.visualBible.color_palette}.`);
+      // Avoid overriding rainy/night scene lighting with fixed "golden hour" from a generic bible
+      const sceneLower = req.prompt.toLowerCase();
+      const isNightOrRain = /\b(night|rain|rainy|storm|dark alley|moonlight|midnight)\b/.test(sceneLower);
+      const bibleForcesGolden = /golden\s*hour/i.test(req.visualBible.lighting || '');
+      if (!(isNightOrRain && bibleForcesGolden)) {
+        parts.push(`Lighting quality: ${req.visualBible.lighting}.`);
+      }
     }
     if (req.characterTokens) {
-      parts.push(`Character consistency: ${req.characterTokens}.`);
+      parts.push(`Character & outfit lock: ${req.characterTokens}.`);
     }
     if (req.signaturePropEn) {
-      parts.push(`Recurring signature prop: ${req.signaturePropEn}.`);
+      parts.push(`Prop continuity (keep exact physical state): ${req.signaturePropEn}.`);
     }
-    parts.push(`Scene: ${req.prompt}`);
-    parts.push('Vertical 9:16 framing, ultra-sharp cinematic detail, no text, no watermark, no logos.');
+    parts.push(`Scene (single coherent camera viewpoint, realistic 1:1 scale for vehicles/doors/furniture): ${req.prompt}`);
+    parts.push(
+      'Vertical 9:16 framing with 15% clear headroom above heads/crowns/hats and 18% bottom subtitle margin, never crop faces, ultra-sharp detail, no text, no numbers, no watermark, no logos.',
+    );
     return parts.join(' ');
   }
 }

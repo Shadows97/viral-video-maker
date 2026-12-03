@@ -504,9 +504,17 @@ export class PipelineProcessors {
       Boolean(project.characterSheetImageKey) &&
       project.characterSheetMode !== 'INDIVIDUAL_PORTRAITS';
 
+    const stylePreset = getCharacterStylePreset(project.characterStyleId);
+    const activeArtDirection =
+      project.characterStyleId === 'CUSTOM_STYLE' && project.customStylePrompt?.trim()
+        ? project.customStylePrompt.trim()
+        : stylePreset.artDirectionEn;
+
     const referenceImages: ReferenceImageInput[] = [];
     let combinedTokens = '';
     let scenePromptToSend = scene.imagePrompt;
+    let hasSheetRef = false;
+    let hasPrevShotRef = false;
 
     if (routing.render.useCharacterReference) {
       if (useUnifiedSheet && project.characterSheetImageKey) {
@@ -514,14 +522,11 @@ export class PipelineProcessors {
           const sheetBuf = await this.storage.downloadBuffer(project.characterSheetImageKey);
           referenceImages.push({
             label:
-              'Master Character Reference Sheet (preserve exact character designs, textures, outfits, faces, and colour accents from this sheet)',
+              'Master Character Reference Sheet (strictly preserve each named character’s exact face, anatomy/fruit features, crown/hair, and signature outfit colors/design from this sheet)',
             buffer: sheetBuf,
             mimeType: project.characterSheetImageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
           });
-          const presentNames = Array.isArray(scene.charactersInScene)
-            ? (scene.charactersInScene as string[]).map(stripFrenchAccents).join(', ')
-            : '';
-          scenePromptToSend = `Using the exact same characters and identical designs as the reference sheet in <IMAGE_0>, create scene image ${scene.order}, vertical 9:16, no text. ${presentNames ? `Characters visible in this frame: ${presentNames}. ` : ''}Eye-level framing capturing the moment of tension: ${stripFrenchAccents(scene.imagePrompt)}. Sharp, bright, clear expressive faces, full frame, no text.`;
+          hasSheetRef = true;
         } catch {
           // fall through cleanly
         }
@@ -566,24 +571,46 @@ export class PipelineProcessors {
             const prevBuf = await this.storage.downloadBuffer(prevScene.imageKey);
             referenceImages.push({
               label:
-                'Previous shot visual continuity (keep exact same background environment, lighting, camera world, and props)',
+                'Immediately preceding shot (keep exact same location, weather, lighting, vehicle/room scale, and exact current outfit color & mud/cleanliness state)',
               buffer: prevBuf,
               mimeType: prevScene.imageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
             });
+            hasPrevShotRef = true;
           } catch {
             // ignore missing previous image
           }
         }
       }
+
+      if (hasSheetRef) {
+        const presentNames = Array.isArray(scene.charactersInScene)
+          ? (scene.charactersInScene as string[]).map(stripFrenchAccents).join(', ')
+          : '';
+        const prevIdx = referenceImages.length - 1;
+        const continuityDirective = hasPrevShotRef
+          ? ` Maintain strict direct shot-to-shot continuity with <IMAGE_${prevIdx}> (keep the exact same background setting, weather, time of day, vehicle/furniture scale, and keep every character's exact outfit color and physical condition unchanged from <IMAGE_${prevIdx}>).`
+          : '';
+        scenePromptToSend = `Using ONLY the named characters needed for this shot with their exact faces, fruit/skin anatomy, crowns/headwear, and signature outfits from <IMAGE_0>, create scene ${scene.order} (single coherent camera viewpoint, vertical 9:16, 15% headroom above heads/crowns, no text). ${presentNames ? `Characters visible in this frame ONLY: ${presentNames}. ` : ''}${continuityDirective} Action & framing: ${stripFrenchAccents(scene.imagePrompt)}. Realistic 1:1 scale for any car/door/bench relative to the characters, sharp expressive faces, no text, no numbers.`;
+      }
     }
+
+    // Only pass signaturePropEn when the primary character is present in this scene (prevents teleporting the protagonist's prop into scenes where they aren't present!)
+    const primaryChar = project.characters.find((c) => c.isPrimary) || project.characters[0];
+    const isPrimaryInScene =
+      sceneCharNames.length === 0 ||
+      !primaryChar ||
+      sceneCharNames.some(
+        (n) => primaryChar.name.toLowerCase().includes(n) || n.includes(primaryChar.name.toLowerCase()),
+      );
 
     try {
       const res = await imageProvider.generateImage(
         {
           prompt: scenePromptToSend,
           visualBible: (project.visualBible as VisualBible) || undefined,
+          artDirectionOverrideEn: activeArtDirection || undefined,
           characterTokens: combinedTokens || undefined,
-          signaturePropEn: project.signaturePropEn || undefined,
+          signaturePropEn: isPrimaryInScene ? project.signaturePropEn || undefined : undefined,
           referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
           aspectRatio: '9:16',
         },
@@ -829,9 +856,39 @@ export class PipelineProcessors {
     const dialogues = Array.isArray(scene.dialogues)
       ? (scene.dialogues as unknown as DialogueLine[])
       : [];
+    const rawVisibleChars = Array.isArray(scene.charactersInScene)
+      ? (scene.charactersInScene as string[])
+      : [];
     const targetDurationSec = scene.audioDurationMs
       ? Math.max(3, Math.ceil(scene.audioDurationMs / 1000))
       : Math.max(4, Math.round(scene.estimatedDurationSec || 5));
+
+    // Guard against Closed-Loop image mismatch: if this scene reuses Scene 1's image, only animate characters actually present in Scene 1!
+    let effectiveMotionPrompt = scene.motionPrompt;
+    let effectiveVisibleChars = rawVisibleChars;
+    let effectiveDialogues = dialogues;
+    if (scene.order > 1) {
+      const firstScene = await prisma.scene.findFirst({ where: { projectId, order: 1 } });
+      if (firstScene?.imageKey && firstScene.imageKey === scene.imageKey) {
+        const scene1Chars = Array.isArray(firstScene.charactersInScene)
+          ? (firstScene.charactersInScene as string[])
+          : [];
+        effectiveVisibleChars = scene1Chars;
+        effectiveMotionPrompt =
+          firstScene.motionPrompt ||
+          'Slow subtle push-in keeping the character centered in the exact starting scene, expressive emotion, no camera cuts';
+        if (scene1Chars.length > 0 && dialogues.length > 0) {
+          // Keep only lines spoken by characters actually visible in Scene 1's image to prevent morphing absent characters into the frame!
+          effectiveDialogues = dialogues.filter((d) =>
+            scene1Chars.some(
+              (c) =>
+                c.toLowerCase().includes(d.speaker.toLowerCase()) ||
+                d.speaker.toLowerCase().includes(c.toLowerCase()),
+            ),
+          );
+        }
+      }
+    }
 
     const primaryProvider =
       scene.videoMode === 'KEN_BURNS' ? 'ffmpeg-ken-burns' : routing.video.provider;
@@ -850,11 +907,12 @@ export class PipelineProcessors {
             {
               imageBuffer,
               imageMimeType,
-              motionPrompt: scene.motionPrompt,
+              motionPrompt: effectiveMotionPrompt,
               durationSec: targetDurationSec,
               aspectRatio: '9:16',
               sceneIndex: scene.order,
-              dialogues,
+              visibleCharacters: effectiveVisibleChars,
+              dialogues: effectiveDialogues,
               sfxEn: scene.sfxEn || undefined,
               generateNativeAudio,
             },
@@ -1026,16 +1084,17 @@ export class PipelineProcessors {
       const outputPath = join(workDir, 'final.mp4');
       const renderProvider = this.registry.getRender(routing.render.provider);
 
-      await prisma.project.update({ where: { id: projectId }, data: { progressPct: 70 } });
+      await prisma.project.update({ where: { id: projectId }, data: { progressPct: 48 } });
       await publishEvent({
         projectId,
         type: 'PROGRESS',
         stage: 'EXPORT',
         status: 'RENDERING',
-        progressPct: 70,
-        message: 'Encodage MP4 1080×1920 + sous-titres dynamiques + audio ducking...',
+        progressPct: 48,
+        message: `Normalisation rapide des ${sceneInputs.length} scènes 1080×1920...`,
       });
 
+      let lastReportedPct = 48;
       const rendered = await renderProvider.renderTimeline({
         scenes: sceneInputs,
         audioMode,
@@ -1046,6 +1105,23 @@ export class PipelineProcessors {
         subtitleStyle,
         outputPath,
         workDir,
+        onProgress: async (pct, message) => {
+          const clamped = Math.max(lastReportedPct, Math.min(99, Math.round(pct)));
+          if (clamped === lastReportedPct && pct < 70) return;
+          lastReportedPct = clamped;
+          await prisma.project.update({
+            where: { id: projectId },
+            data: { progressPct: clamped },
+          });
+          await publishEvent({
+            projectId,
+            type: 'PROGRESS',
+            stage: 'EXPORT',
+            status: 'RENDERING',
+            progressPct: clamped,
+            message,
+          });
+        },
       });
 
       const finalKey = `projects/${projectId}/final/video-${Date.now()}.mp4`;

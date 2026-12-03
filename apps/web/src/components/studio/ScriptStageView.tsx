@@ -49,8 +49,12 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
           .join(' '),
       )
     : project.wordCount;
-  const estSeconds = estimateSpeechSeconds(liveWordCount);
-  const isTooShort = !isAnimatedShort && project.scenes.length > 0 && liveWordCount < 155;
+  const estClipSeconds = project.scenes.reduce(
+    (sum, s) => sum + Math.max(4, Math.round(s.estimatedDurationSec || 5)),
+    0,
+  );
+  const estSeconds = isAnimatedShort && project.scenes.length > 0 ? estClipSeconds : estimateSpeechSeconds(liveWordCount);
+  const isTooShort = project.scenes.length > 0 && (isAnimatedShort ? estSeconds < 60 : liveWordCount < 155);
   const isGenerating = project.status === 'SCRIPTING';
 
   useEffect(() => {
@@ -167,9 +171,13 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
       {/* Header Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
         <div>
-          <h2 className="text-lg font-bold text-white">Étape 2 — Scénario & Découpage (16–20 scènes)</h2>
+          <h2 className="text-lg font-bold text-white">
+            Étape 2 — Scénario & Découpage ({isAnimatedShort ? '13–15 scènes · > 60 s' : '16–19 scènes · > 60 s'})
+          </h2>
           <p className="text-sm text-zinc-400">
-            Générez le script optimisé rétention (&gt; 60 s / 155–175 mots), ajustez chaque scène puis validez pour passer au casting personnage.
+            {isAnimatedShort
+              ? 'Générez le court-métrage dialogué (> 60 s, 1 locuteur/plan privilégié pour un lip-sync parfait), ajustez chaque scène puis validez.'
+              : 'Générez le script optimisé rétention (> 60 s / 162–180 mots), ajustez chaque scène puis validez pour passer au casting personnage.'}
           </p>
         </div>
 

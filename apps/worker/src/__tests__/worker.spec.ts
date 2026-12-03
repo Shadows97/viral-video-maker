@@ -72,6 +72,27 @@ describe('ASS Dynamic Subtitles Builder', () => {
     expect(ass).toContain('Style: TopCta,');
     expect(ass).toContain('TopCta,,0,0,0,,ABONNE-TOI POUR LA SUITE');
   });
+
+  it('merges standalone French spaced punctuation (! and ?) onto preceding words without orphan leading punctuation', () => {
+    const ass = buildTikTokAssSubtitles(
+      [
+        { word: 'Il', startMs: 0, endMs: 200 },
+        { word: "m'a", startMs: 200, endMs: 400 },
+        { word: 'pris', startMs: 400, endMs: 700 },
+        { word: '!', startMs: 700, endMs: 800 },
+        { word: "C'est", startMs: 900, endMs: 1200 },
+        { word: 'pour', startMs: 1200, endMs: 1400 },
+        { word: 'moi', startMs: 1400, endMs: 1700 },
+        { word: '?', startMs: 1700, endMs: 1850 },
+      ],
+      { ...DEFAULT_SUBTITLE_STYLE, wordsPerGroup: 3, uppercase: true },
+    );
+
+    expect(ass).toContain('PRIS !');
+    expect(ass).toContain('MOI ?');
+    expect(ass).not.toContain(',,! ');
+    expect(ass).not.toContain('}! ');
+  });
 });
 
 describe('FFmpeg Ken Burns, Timeline Render & Thumbnail Overlay (Integration)', () => {

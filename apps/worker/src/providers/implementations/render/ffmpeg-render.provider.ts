@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { execFile, spawn } from 'child_process';
 import { existsSync, statSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { promisify } from 'util';
@@ -12,9 +12,86 @@ import {
   WordTimestamp,
 } from '@virale/shared';
 import { probeMediaDurationMs } from '../tts/edge-tts.provider';
-import { buildTikTokAssSubtitles, EndingCtaBanner } from './ass-subtitle.builder';
+import {
+  buildTikTokAssSubtitles,
+  EndingCtaBanner,
+  mergeFrenchPunctuationTokens,
+} from './ass-subtitle.builder';
 
 const execFileAsync = promisify(execFile);
+
+function runFfmpegWithProgress(
+  args: string[],
+  options: {
+    cwd: string;
+    timeoutMs: number;
+    totalDurationMs: number;
+    onRatio?: (ratio: number) => Promise<void> | void;
+  },
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('ffmpeg', ['-progress', 'pipe:1', '-nostats', ...args], {
+      cwd: options.cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let stderrTail = '';
+    let stdoutBuf = '';
+    let lastEmitAt = 0;
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        child.kill('SIGKILL');
+        reject(new Error(`Timeout FFmpeg après ${Math.round(options.timeoutMs / 1000)}s.`));
+      }
+    }, options.timeoutMs);
+
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderrTail = (stderrTail + chunk.toString('utf8')).slice(-4000);
+    });
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdoutBuf += chunk.toString('utf8');
+      const lines = stdoutBuf.split(/\r?\n/);
+      stdoutBuf = lines.pop() || '';
+      for (const line of lines) {
+        const match = line.match(/^out_time_us=(-?\d+)/);
+        if (match && options.totalDurationMs > 0 && options.onRatio) {
+          const us = Number(match[1]);
+          if (Number.isFinite(us) && us > 0) {
+            const now = Date.now();
+            if (now - lastEmitAt >= 2000) {
+              lastEmitAt = now;
+              const ratio = Math.max(0, Math.min(0.99, us / 1000 / options.totalDurationMs));
+              Promise.resolve(options.onRatio(ratio)).catch(() => undefined);
+            }
+          }
+        }
+      }
+    });
+
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`FFmpeg exited with code ${code}: ${stderrTail.trim()}`));
+      }
+    });
+  });
+}
 
 async function hasAudioStream(filePath: string): Promise<boolean> {
   try {
@@ -36,7 +113,13 @@ async function hasAudioStream(filePath: string): Promise<boolean> {
 }
 
 function interpolateWordsAcrossClip(text: string, clipDurationMs: number): WordTimestamp[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
+  const rawTokens = text
+    .replace(/[\u00A0\u202F]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => ({ word, startMs: 0, endMs: 100 }));
+  const words = mergeFrenchPunctuationTokens(rawTokens).map((t) => t.word);
   if (words.length === 0) return [];
   const leadPad = Math.min(250, Math.round(clipDurationMs * 0.06));
   const tailPad = Math.min(250, Math.round(clipDurationMs * 0.06));
@@ -133,6 +216,8 @@ export class FfmpegRenderProvider implements IRenderProvider {
           'ffmpeg',
           [
             '-y',
+            '-loglevel',
+            'warning',
             '-i',
             scene.videoPath,
             '-t',
@@ -143,9 +228,9 @@ export class FfmpegRenderProvider implements IRenderProvider {
             '-c:v',
             'libx264',
             '-preset',
-            'veryfast',
+            'ultrafast',
             '-crf',
-            '19',
+            '18',
             '-pix_fmt',
             'yuv420p',
             normClip,
@@ -158,6 +243,8 @@ export class FfmpegRenderProvider implements IRenderProvider {
           'ffmpeg',
           [
             '-y',
+            '-loglevel',
+            'warning',
             '-i',
             scene.videoPath,
             '-vn',
@@ -207,6 +294,8 @@ export class FfmpegRenderProvider implements IRenderProvider {
           'ffmpeg',
           [
             '-y',
+            '-loglevel',
+            'warning',
             ...inputArgs,
             '-t',
             targetSec.toFixed(3),
@@ -216,9 +305,9 @@ export class FfmpegRenderProvider implements IRenderProvider {
             '-c:v',
             'libx264',
             '-preset',
-            'veryfast',
+            'ultrafast',
             '-crf',
-            '19',
+            '18',
             '-pix_fmt',
             'yuv420p',
             normClip,
@@ -230,6 +319,8 @@ export class FfmpegRenderProvider implements IRenderProvider {
           'ffmpeg',
           [
             '-y',
+            '-loglevel',
+            'warning',
             '-i',
             scene.audioPath,
             '-ar',
@@ -246,6 +337,17 @@ export class FfmpegRenderProvider implements IRenderProvider {
 
       normalizedClips.push(normClip);
       normalizedAudios.push(normAudio);
+
+      const normPct = 48 + Math.round(((idx + 1) / req.scenes.length) * 20);
+      console.log(
+        `[FFmpeg] Normalized scene ${scene.order} (${idx + 1}/${req.scenes.length}) -> ${normPct}%`,
+      );
+      if (req.onProgress) {
+        await req.onProgress(
+          normPct,
+          `Normalisation scène ${idx + 1}/${req.scenes.length} (1080×1920 ultrafast)...`,
+        );
+      }
 
       if (idx === req.scenes.length - 1) {
         lastSceneStartMs = cumulativeMs;
@@ -278,13 +380,13 @@ export class FfmpegRenderProvider implements IRenderProvider {
 
     await execFileAsync(
       'ffmpeg',
-      ['-y', '-f', 'concat', '-safe', '0', '-i', videoListPath, '-c', 'copy', concatVideo],
+      ['-y', '-loglevel', 'warning', '-f', 'concat', '-safe', '0', '-i', videoListPath, '-c', 'copy', concatVideo],
       { timeout: 120_000 },
     );
 
     await execFileAsync(
       'ffmpeg',
-      ['-y', '-f', 'concat', '-safe', '0', '-i', audioListPath, '-c', 'copy', concatVoice],
+      ['-y', '-loglevel', 'warning', '-f', 'concat', '-safe', '0', '-i', audioListPath, '-c', 'copy', concatVoice],
       { timeout: 120_000 },
     );
 
@@ -309,6 +411,8 @@ export class FfmpegRenderProvider implements IRenderProvider {
         'ffmpeg',
         [
           '-y',
+          '-loglevel',
+          'warning',
           '-f',
           'lavfi',
           '-i',
@@ -334,8 +438,12 @@ export class FfmpegRenderProvider implements IRenderProvider {
       `[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]`,
     ].join(';');
 
-    await execFileAsync(
-      'ffmpeg',
+    if (req.onProgress) {
+      await req.onProgress(70, 'Encodage final MP4 1080×1920 + sous-titres ASS (0%)...');
+    }
+    console.log(`[FFmpeg] Starting final encode (${totalSec.toFixed(1)}s)...`);
+
+    await runFfmpegWithProgress(
       [
         '-y',
         '-loglevel',
@@ -373,7 +481,22 @@ export class FfmpegRenderProvider implements IRenderProvider {
         '-shortest',
         req.outputPath,
       ],
-      { cwd: workDir, timeout: 900_000, maxBuffer: 20 * 1024 * 1024 },
+      {
+        cwd: workDir,
+        timeoutMs: 900_000,
+        totalDurationMs: cumulativeMs,
+        onRatio: async (ratio) => {
+          const encodePct = Math.round(ratio * 100);
+          const overallPct = 70 + Math.round(ratio * 28);
+          console.log(`[FFmpeg] Final encode ${encodePct}% (overall ${overallPct}%)`);
+          if (req.onProgress) {
+            await req.onProgress(
+              overallPct,
+              `Encodage final MP4 1080×1920 + sous-titres : ${encodePct}%...`,
+            );
+          }
+        },
+      },
     );
 
     const finalDurationMs = await probeMediaDurationMs(req.outputPath);

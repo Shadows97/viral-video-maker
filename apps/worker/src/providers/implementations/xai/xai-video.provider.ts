@@ -119,22 +119,66 @@ export class XaiVideoProvider implements IVideoProvider {
     };
   }
 
+  private sanitizeMotionPrompt(raw?: string): string {
+    if (!raw?.trim()) {
+      return 'Slow subtle push-in keeping characters centered in eye-level framing, natural expressive facial acting';
+    }
+    let cleaned = raw.trim();
+    // Neutralize destructive camera moves that decapitate characters or trigger mid-clip cuts/morphs in 5s I2V
+    cleaned = cleaned
+      .replace(/\b(fast\s+)?whip[\s-]*pan\b/gi, 'subtle focus shift keeping faces centered')
+      .replace(/\b(camera\s+)?(movement|moves?|panning|pans?)\s+from\s+outside\s+to\s+inside\b/gi, 'steady framing matching the starting image')
+      .replace(/\b(gentle\s+|fast\s+|smooth\s+)?camera\s+pan\s+from\s+[^,.]+?\s+to\s+the\s+[^,.]+/gi, 'steady medium framing keeping both faces and hands clearly visible')
+      .replace(/\bcamera\s+circling(\s+\w+)?\s+around\b/gi, 'gentle slow push-in toward')
+      .replace(/\b360[\s-]*degree\b/gi, 'subtle steady');
+    return cleaned;
+  }
+
   private buildVideoPrompt(req: VideoRequest): string {
-    const base = req.motionPrompt || 'Expressive cinematic animation, natural camera motion';
+    const cleanMotion = this.sanitizeMotionPrompt(req.motionPrompt);
+    const stabilityHeader =
+      'Single continuous uncut vertical 9:16 shot starting seamlessly from the reference image. Keep every character’s exact face, anatomy, crown/hair, outfit colors, scale, and background architecture 100% consistent from start to finish — no camera cuts, no scene transitions, no morphing, no extra characters, keep all heads and faces fully inside the frame.';
+
+    const actingCore = `Camera & acting: ${cleanMotion}. Smooth natural 3D/cinematic character acting, clear eye contact and natural blinking.`;
+
     if (!req.generateNativeAudio) {
-      return req.sfxEn ? `${base}. Subtle ambient sound: ${req.sfxEn}.` : base;
+      const sfxPart = req.sfxEn ? ` Subtle ambient sound: ${req.sfxEn}.` : '';
+      return `${stabilityHeader} ${actingCore}${sfxPart} No on-screen text, no subtitles, no watermark.`;
     }
 
-    const parts: string[] = [base];
-    if (req.dialogues && req.dialogues.length > 0) {
-      const lines = req.dialogues
-        .map((d) => `${d.speaker} (${d.emotion || 'expressive'}) speaks in natural French: "${d.line_fr}"`)
-        .join(' ');
-      parts.push(`Synchronized lip-sync speech in crisp French: ${lines}`);
+    const parts: string[] = [stabilityHeader, actingCore];
+    const activeDialogues = (req.dialogues || []).filter((d) => d.line_fr?.trim());
+
+    if (activeDialogues.length === 1) {
+      const d = activeDialogues[0];
+      const speaker = d.speaker.trim();
+      const silentOthers = (req.visibleCharacters || [])
+        .map((c) => c.trim())
+        .filter((c) => c && c.toLowerCase() !== speaker.toLowerCase());
+      const listenerClause =
+        silentOthers.length > 0
+          ? ` ${silentOthers.join(' and ')} listen and react with facial expressions ONLY while keeping their mouths closed.`
+          : ' Any other visible character listens silently without moving their lips.';
+
+      parts.push(
+        `Exclusive synchronized French lip-sync: ONLY ${speaker} (${d.emotion || 'expressive'}) moves their lips and speaks clearly in natural-paced French: "${d.line_fr.trim()}".${listenerClause}`,
+      );
+    } else if (activeDialogues.length > 1) {
+      const turns = activeDialogues
+        .map(
+          (d, idx) =>
+            `Turn ${idx + 1}: ONLY ${d.speaker.trim()} (${d.emotion || 'expressive'}) speaks in clear French: "${d.line_fr.trim()}" while others keep their mouths closed`,
+        )
+        .join('; ');
+      parts.push(`Sequential turn-taking French lip-sync dialogue: ${turns}.`);
+    } else {
+      parts.push('Characters keep their mouths closed (no spoken dialogue in this shot).');
     }
+
     if (req.sfxEn) {
-      parts.push(`Sound effects & ambience: ${req.sfxEn}.`);
+      parts.push(`Clean foley & ambient soundscape: ${req.sfxEn}.`);
     }
+    parts.push('No on-screen text, no subtitles, no speech bubbles, no watermarks.');
     return parts.join(' ');
   }
 }

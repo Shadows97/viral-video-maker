@@ -29,11 +29,69 @@ export interface EndingCtaBanner {
   endMs: number;
 }
 
+/**
+ * Merges standalone French spaced punctuation tokens (`!`, `?`, `;`, `:`, `»`, `...`)
+ * onto their neighboring word so ASS groups never start with orphan `! IL M'A`
+ * and never isolate/drop trailing `?` into a separate 1-char group.
+ */
+export function mergeFrenchPunctuationTokens(rawWords: WordTimestamp[]): WordTimestamp[] {
+  const cleaned = rawWords
+    .map((w) => ({
+      ...w,
+      word: w.word.replace(/[\u00A0\u202F]+/g, ' ').trim(),
+    }))
+    .filter((w) => w.word.length > 0);
+
+  const merged: WordTimestamp[] = [];
+  let pendingPrefix = '';
+  let pendingStartMs: number | null = null;
+
+  for (const token of cleaned) {
+    const t = token.word;
+    const isOpeningOnly = /^[«"“„(\[{—–-]+$/.test(t);
+    const isClosingOnly = /^[!?.;:,»"”)\]}…]+$/.test(t);
+
+    if (isOpeningOnly && merged.length === 0) {
+      pendingPrefix = pendingPrefix ? `${pendingPrefix}${t} ` : `${t} `;
+      pendingStartMs = pendingStartMs !== null ? Math.min(pendingStartMs, token.startMs) : token.startMs;
+      continue;
+    }
+
+    if (isOpeningOnly) {
+      pendingPrefix = pendingPrefix ? `${pendingPrefix}${t} ` : `${t} `;
+      pendingStartMs = pendingStartMs !== null ? Math.min(pendingStartMs, token.startMs) : token.startMs;
+      continue;
+    }
+
+    if (isClosingOnly && merged.length > 0) {
+      const prev = merged[merged.length - 1];
+      const needsThinSpace = /^[!?;:»]/.test(t);
+      prev.word = needsThinSpace ? `${prev.word} ${t}` : `${prev.word}${t}`;
+      prev.endMs = Math.max(prev.endMs, token.endMs);
+      continue;
+    }
+
+    const finalWord = pendingPrefix ? `${pendingPrefix}${t}` : t;
+    const finalStart = pendingStartMs !== null ? Math.min(pendingStartMs, token.startMs) : token.startMs;
+    pendingPrefix = '';
+    pendingStartMs = null;
+
+    merged.push({
+      word: finalWord,
+      startMs: finalStart,
+      endMs: Math.max(finalStart + 40, token.endMs),
+    });
+  }
+
+  return merged;
+}
+
 export function buildTikTokAssSubtitles(
-  words: WordTimestamp[],
+  rawWords: WordTimestamp[],
   styleInput?: Partial<SubtitleStyle>,
   endingCta?: EndingCtaBanner,
 ): string {
+  const words = mergeFrenchPunctuationTokens(rawWords);
   const style: SubtitleStyle = { ...DEFAULT_SUBTITLE_STYLE, ...(styleInput || {}) };
   const primaryAss = hexToAssColor(style.primaryColor);
   const highlightAss = hexToAssColor(style.highlightColor);
@@ -50,7 +108,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: TikTok,${style.fontName},${style.fontSize},${primaryAss},${highlightAss},${outlineAss},&H80000000,-1,0,0,0,100,100,0,0,1,${style.outlineWidth},3,2,70,70,${style.marginV},1
-Style: TopCta,${style.fontName},72,${highlightAss},${highlightAss},${outlineAss},&HA0000000,-1,0,0,0,100,100,1,0,1,6,4,8,60,60,180,1
+Style: TopCta,${style.fontName},48,${highlightAss},${highlightAss},&HB8000000,&HB8000000,-1,0,0,0,100,100,1,0,3,14,0,8,60,60,65,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

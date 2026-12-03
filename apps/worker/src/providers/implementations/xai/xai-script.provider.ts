@@ -147,10 +147,15 @@ Retourne STRICTEMENT un objet JSON au format exact :
 
   private buildAnimatedShortPrompt(req: ScriptRequest): string {
     return `Titre / Concept de départ : ${req.title || 'Court-métrage 3D viral'}
-Style visuel 3D souhaité : ${req.visualStyleHint || 'Animation 3D style Pixar/Disney chaleureuse, expressions faciales exagérées, éclairage cinématique doré, cadrage vertical 9:16'}
-Durée cible : ~60 à 65 secondes (10 à 13 scènes de 4.5 à 6 secondes).
+Style visuel 3D souhaité : ${req.visualStyleHint || 'Animation 3D style Pixar/Disney ultra-expressive, textures riches, cadrage vertical 9:16'}
+Durée cible OBLIGATOIRE (> 60 s pour monétisation TikTok) : 13 à 15 scènes de 5.0 secondes chacune (~65 à 72 secondes au montage, 130 à 160 mots parlés).
+Règles critiques de découpage :
+- 1 SEUL locuteur par scène de 5 s (6 à 11 mots naturels), ou 2 répliques éclair ≤ 10 mots au total. JAMAIS 3 locuteurs dans une même scène (utilise champ / contre-champ sur 2 scènes consécutives avec continue_from_previous: true).
+- Progression équilibrée des beats : HOOK -> OPEN_LOOP -> TENSION -> REHOOK_TWIST -> CLIMAX -> CLIFFHANGER/OUTRO (jamais plus de 4 scènes consécutives avec le même beat ; résous explicitement chaque promesse ou trahison du synopsis).
+- 1 SEUL espace physique cohérent par image_prompt_en (jamais intérieur voiture + extérieur rue mélangés), échelle 1:1 réaliste (véhicules/portes taille réelle adulte, jamais jouet), tenue exacte rappelée pour chaque personnage présent, 15 % d'espace au-dessus des têtes/couronnes.
+- motion_prompt_en = 1 plan continu subtil sans coupe (PAS de whip pan, PAS de outside-to-inside, PAS de pan vers le bas qui coupe les visages).
 
-Inspiration / histoire source (à réinventer en mini-épisode original dialogué et drôle/captivant) :
+Inspiration / histoire source (à adapter en mini-épisode complet, cohérent et captivant) :
 """
 ${req.sourceContent}
 """
@@ -159,23 +164,23 @@ Retourne STRICTEMENT un objet JSON au format exact :
 {
   "title_fr": "...",
   "full_voiceover_fr": "...",
-  "word_count": 140,
-  "signature_prop_en": "Distinctive recurring object in English (e.g. small pink pastry box tied with ribbon)",
+  "word_count": 145,
+  "signature_prop_en": "Optional recurring prop in English (include in image_prompt_en ONLY when physically carried by its owner)",
   "ending_cta_fr": "ABONNE-TOI POUR LA SUITE",
   "visual_bible_en": {
-    "art_style": "Pixar/Disney 3D stylized animation, crisp fur/cloth textures, expressive faces",
-    "color_palette": "...",
-    "lighting": "...",
-    "character_sheet": "Summary of main cast and signature outfits",
-    "environment_rules": "..."
+    "art_style": "Pixar/Disney 3D stylized animation, crisp skin/cloth textures, expressive faces",
+    "color_palette": "Rich cinematic colors adapting naturally to each scene's mood",
+    "lighting": "Volumetric 3D global illumination adapting naturally to each scene's time-of-day and weather (do NOT force golden hour onto rainy night scenes)",
+    "character_sheet": "Summary of main cast and their exact signature outfits & colors",
+    "environment_rules": "All episode locations with strict 1:1 realistic human-proportioned scale for vehicles, doors, and furniture"
   },
   "cast_plan": [
     {
       "name": "Léa",
       "role": "Protagoniste",
-      "archetype": "Livreuse intrépide et expressive",
+      "archetype": "Héroïne courageuse et expressive",
       "visual_description_en": "...",
-      "portrait_prompt_en": "Pixar 3D vertical 9:16 character reference portrait of ...",
+      "portrait_prompt_en": "Vertical 9:16 3D character reference portrait of ..., three-quarter view with 15% headroom above head/crown, neutral studio backdrop, no text",
       "consistency_tokens_en": "...",
       "voice_id": "fr-FR-EloiseNeural",
       "is_primary": true
@@ -185,17 +190,16 @@ Retourne STRICTEMENT un objet JSON au format exact :
     {
       "index": 1,
       "beat": "HOOK",
-      "narration_fr": "Ne lâche pas ! Madame, sauvez le gâteau d'abord.",
+      "narration_fr": "Il m'a tout pris... même mon dernier espoir !",
       "estimated_duration": 5.0,
-      "characters_in_scene": ["Léa", "Brocoli"],
+      "characters_in_scene": ["Léa"],
       "dialogues": [
-        { "speaker": "Léa", "line_fr": "Ne lâche pas !", "emotion": "panicked" },
-        { "speaker": "Brocoli", "line_fr": "Madame, sauvez le gâteau d'abord.", "emotion": "deadpan calm" }
+        { "speaker": "Léa", "line_fr": "Il m'a tout pris... même mon dernier espoir !", "emotion": "heartbroken tearful" }
       ],
-      "sfx_en": "Creaking rope, distant bustling lobby ambience",
+      "sfx_en": "Steady rain on cobblestones, distant city thunder",
       "continue_from_previous": false,
-      "image_prompt_en": "Pixar 3D vertical 9:16 cinematic frame of ...",
-      "motion_prompt_en": "Dynamic camera sway, panicked expressive face, clinging tightly to rope"
+      "image_prompt_en": "Vertical 9:16 eye-level medium shot with 15% headroom above her leafy crown: Lea (...) wearing (...) in a rainy night alley...",
+      "motion_prompt_en": "Slow subtle push-in keeping Lea's full head and expressive tearful face centered in frame as she speaks emotionally, raindrops falling down her cheeks, no camera cuts"
     }
   ]
 }`;
@@ -335,10 +339,10 @@ ${activeArtDirection}
 MANDATORY RULES:
 - ${backdropRule}
 - ${stylePreset.rules.join('\n- ')}
-- Number each character cleanly: (1) Name: ..., (2) Name: ..., (3) Name: ... (3 to 5 characters max).
+- Describe each character cleanly by position from left to right (e.g. "On the far left, Lea: ... Next to her, Monsieur Ananas: ..."). Do NOT write "(1)", "(2)", "#1", or any numbers/labels so the image model never renders numbered badges or text on the image!
+- Ensure each character's outfit, social status, and accessories match their exact role in the script (e.g. humble protagonist vs wealthy benefactor vs antagonist) while respecting the chosen visual style's textures and aesthetic.
 - Use ONLY plain ASCII letters in character names (no French accents: Cedric, Maitre Glacon, Lea, etc.).
-- Reserve one warm accent colour for the key troublemaker/protagonist when appropriate.
-- End with: "Same characters must be reusable across all scenes, clear distinct silhouettes, sharp expressive faces, no text, no watermark."
+- End with: "Same characters and exact outfits must be reusable across all scenes, 15% headroom above heads/crowns, clear distinct silhouettes, sharp expressive faces, strictly no text, no numbers, no labels, no watermark."
 Return STRICTLY valid JSON: { "prompt": "...", "character_names": ["Name1", "Name2", ...] }.`;
 
     const userPrompt = `Story Title: ${req.title}

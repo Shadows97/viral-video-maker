@@ -9,6 +9,7 @@ import {
   DEFAULT_THUMBNAIL_SYSTEM_PROMPT,
   FRENCH_EDGE_VOICES,
   PipelineRoutingConfigSchema,
+  PROMPT_ENGINE_VERSION,
   PROVIDER_CATALOG,
   SubtitleStyleSchema,
 } from '@virale/shared';
@@ -45,6 +46,23 @@ export class SettingsService implements OnModuleInit {
         },
       });
       this.logger.log('Seeded default AppSetting');
+    } else {
+      // Auto-upgrade legacy v1 seeded system prompts to v2 director prompts
+      const updates: Record<string, string> = {};
+      if (!existing.scriptSystemPrompt?.includes(PROMPT_ENGINE_VERSION)) {
+        updates.scriptSystemPrompt = DEFAULT_SCRIPT_SYSTEM_PROMPT;
+      }
+      if (!existing.dialogueScriptSystemPrompt?.includes(PROMPT_ENGINE_VERSION)) {
+        updates.dialogueScriptSystemPrompt = DEFAULT_DIALOGUE_SCRIPT_SYSTEM_PROMPT;
+        updates.characterSystemPrompt = DEFAULT_CHARACTER_SYSTEM_PROMPT;
+      }
+      if (Object.keys(updates).length > 0) {
+        await this.prisma.appSetting.update({
+          where: { id: 'default' },
+          data: updates,
+        });
+        this.logger.log(`Upgraded AppSetting system prompts to ${PROMPT_ENGINE_VERSION}`);
+      }
     }
 
     const presetsCount = await this.prisma.pipelinePreset.count();

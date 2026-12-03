@@ -101,6 +101,7 @@ export interface ReferenceImageInput {
 export interface ImageRequest {
   prompt: string;
   visualBible?: VisualBible;
+  artDirectionOverrideEn?: string;
   characterTokens?: string;
   signaturePropEn?: string;
   referenceImageBuffer?: Buffer;
@@ -125,6 +126,7 @@ export interface VideoRequest {
   durationSec: number;
   aspectRatio: '9:16';
   sceneIndex?: number;
+  visibleCharacters?: string[];
   dialogues?: DialogueLine[];
   sfxEn?: string;
   generateNativeAudio?: boolean;
@@ -165,6 +167,7 @@ export interface RenderRequest {
   subtitleStyle: SubtitleStyle;
   outputPath: string;
   workDir: string;
+  onProgress?: (pct: number, message: string) => Promise<void> | void;
 }
 
 export interface RenderedVideoAsset {

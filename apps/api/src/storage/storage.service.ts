@@ -4,6 +4,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -66,7 +67,26 @@ export class StorageService implements OnModuleInit {
     return key;
   }
 
-  async getObjectStream(key: string): Promise<{
+  async headObject(key: string): Promise<{
+    contentType: string;
+    contentLength?: number;
+  }> {
+    const response = await this.client.send(
+      new HeadObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+      }),
+    );
+    return {
+      contentType: response.ContentType || 'application/octet-stream',
+      contentLength: response.ContentLength,
+    };
+  }
+
+  async getObjectStream(
+    key: string,
+    range?: string,
+  ): Promise<{
     stream: Readable;
     contentType: string;
     contentLength?: number;
@@ -75,6 +95,7 @@ export class StorageService implements OnModuleInit {
       new GetObjectCommand({
         Bucket: this.bucket,
         Key: key,
+        ...(range ? { Range: range } : {}),
       }),
     );
     return {

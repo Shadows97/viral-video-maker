@@ -224,14 +224,24 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
                 </div>
               )}
 
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-zinc-200">
+            <label
+              title="Copie l'image de la Scène 1 sur la dernière scène pour créer une boucle visuelle TikTok. Déconseillé pour un Court-Métrage 3D dont la scène finale se passe dans un autre décor !"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-zinc-200"
+            >
               <input
                 type="checkbox"
                 checked={Boolean(project.closedLoopEnding)}
                 onChange={(e) => handleToggleClosedLoop(e.target.checked)}
               />
               <Repeat className="h-3.5 w-3.5 text-emerald-400" />
-              Boucle fermée (Dernière scène = Scène 1)
+              <span>
+                Boucle fermée (Dernière = Scène 1)
+                {project.projectFormat === 'ANIMATED_SHORT' && (
+                  <span className="ml-1.5 text-[10px] text-amber-300">
+                    (déconseillé si cliffhanger dans un autre lieu)
+                  </span>
+                )}
+              </span>
             </label>
 
             {project.scenes[0]?.imageKey && project.scenes.length >= 2 && (

@@ -87,8 +87,19 @@ export default function ProjectStudioPage() {
           </Link>
           <div>
             <h1 className="text-xl font-bold text-white sm:text-2xl">{project.title}</h1>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-zinc-400">
               <span>Statut : <strong className="text-violet-300">{project.status}</strong></span>
+              <span>·</span>
+              <span className="rounded-full border border-fuchsia-500/30 bg-fuchsia-950/30 px-2.5 py-0.5 text-[11px] font-medium text-fuchsia-200">
+                {project.projectFormat === 'ANIMATED_SHORT' ? 'Court-Métrage 3D Dialogué' : 'Faceless Narration'}
+              </span>
+              <span className="rounded-full border border-cyan-500/30 bg-cyan-950/30 px-2.5 py-0.5 text-[11px] font-medium text-cyan-200">
+                {project.audioMode === 'NATIVE_VIDEO'
+                  ? 'Audio Lip-Sync Natif IA'
+                  : project.audioMode === 'MULTI_VOICE_TTS'
+                    ? 'Multi-Voix Edge-TTS'
+                    : 'Voix Off Unique'}
+              </span>
               <span>·</span>
               <span>{project.scenes.length} scènes</span>
               <span>·</span>
