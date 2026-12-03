@@ -1,0 +1,28 @@
+{
+  "name": "virale-video-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plateforme modulaire multi-provider d'automatisation de vidéos virales 9:16",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build --workspace=@virale/shared",
+    "build:api": "npm run build --workspace=@virale/api",
+    "build:worker": "npm run build --workspace=@virale/worker",
+    "build:web": "npm run build --workspace=@virale/web",
+    "build": "npm run build:shared && npm run build:api && npm run build:worker && npm run build:web",
+    "typecheck": "npm run typecheck --workspace=@virale/shared && npm run typecheck --workspace=@virale/api && npm run typecheck --workspace=@virale/worker && npm run typecheck --workspace=@virale/web",
+    "test": "npm run test --workspace=@virale/shared && npm run test --workspace=@virale/api && npm run test --workspace=@virale/worker",
+    "prisma:generate": "npm run prisma:generate --workspace=@virale/api",
+    "prisma:migrate": "npm run prisma:migrate --workspace=@virale/api",
+    "docker:up": "docker compose up --build -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f api worker web"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  }
+}

@@ -1,0 +1,1342 @@
+import { execFile } from 'child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { promisify } from 'util';
+import {
+  CharacterSheetMode,
+  DEFAULT_SUBTITLE_STYLE,
+  DialogueLine,
+  ProjectAudioMode,
+  ProjectFormat,
+  ReferenceImageInput,
+  stripFrenchAccents,
+  SubtitleStyleSchema,
+  VisualBible,
+  WordTimestamp,
+} from '@virale/shared';
+import { ProviderRegistry } from './providers/provider-registry';
+import { probeMediaDurationMs } from './providers/implementations/tts/edge-tts.provider';
+import { WorkerStorage } from './utils/storage';
+import {
+  getDecryptedProviderKey,
+  prisma,
+  publishEvent,
+  recordJobLog,
+  resolveProjectRouting,
+} from './utils/db';
+
+const execFileAsync = promisify(execFile);
+
+export class PipelineProcessors {
+  constructor(
+    private readonly registry: ProviderRegistry,
+    private readonly storage: WorkerStorage,
+  ) {}
+
+  async handleGenerateScript(projectId: string): Promise<void> {
+    const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
+    const { routing, appSetting } = await resolveProjectRouting(projectId);
+    const provider = this.registry.getScript(routing.script.provider);
+    const apiKey = await getDecryptedProviderKey(routing.script.provider);
+    const modelUsed = routing.script.model || 'grok-4.20-0309-non-reasoning';
+    const projectFormat = (project.projectFormat || 'FACELESS_NARRATION') as ProjectFormat;
+
+    console.log(
+      `[Script] Starting project=${projectId} format=${projectFormat} provider=${routing.script.provider} model=${modelUsed}`,
+    );
+    await publishEvent({
+      projectId,
+      type: 'PROGRESS',
+      stage: 'SCRIPT',
+      status: 'SCRIPTING',
+      progressPct: 25,
+      message: `Rédaction du storyboard (${projectFormat === 'ANIMATED_SHORT' ? 'Court-Métrage 3D Dialogué' : 'Faceless'}) via ${routing.script.provider}/${modelUsed}...`,
+    });
+
+    try {
+      const systemPrompt =
+        projectFormat === 'ANIMATED_SHORT'
+          ? appSetting?.dialogueScriptSystemPrompt || undefined
+          : appSetting?.scriptSystemPrompt || undefined;
+
+      const result = await provider.generateScript(
+        {
+          title: project.title,
+          sourceContent: project.sourceContent,
+          visualStyleHint: project.visualStyleHint || undefined,
+          projectFormat,
+          systemPrompt,
+        },
+        { apiKey, model: modelUsed },
+      );
+
+      await recordJobLog({ projectId, stage: 'SCRIPT', usage: result.usage });
+
+      const defaultVideoMode = routing.video.provider === 'ffmpeg-ken-burns' ? 'KEN_BURNS' : 'AI';
+
+      await prisma.$transaction(async (tx) => {
+        await tx.scene.deleteMany({ where: { projectId } });
+        await tx.project.update({
+          where: { id: projectId },
+          data: {
+            title: result.data.title_fr || project.title,
+            fullScript: result.data.full_voiceover_fr,
+            wordCount: result.data.word_count,
+            visualBible: result.data.visual_bible_en,
+            signaturePropEn: result.data.signature_prop_en || project.signaturePropEn || null,
+            endingCtaText: result.data.ending_cta_fr || project.endingCtaText || null,
+            status: 'SCRIPT_READY',
+            currentStage: 'SCRIPT',
+            progressPct: 100,
+            errorMessage: null,
+          },
+        });
+        await tx.scene.createMany({
+          data: result.data.scenes.map((s) => ({
+            projectId,
+            order: s.index,
+            beat: s.beat,
+            narrationText: s.narration_fr,
+            estimatedDurationSec: s.estimated_duration,
+            imagePrompt: s.image_prompt_en,
+            motionPrompt: s.motion_prompt_en,
+            charactersInScene: s.characters_in_scene?.length ? s.characters_in_scene : undefined,
+            dialogues: s.dialogues?.length ? s.dialogues : undefined,
+            sfxEn: s.sfx_en || null,
+            continueFromPrevious: Boolean(s.continue_from_previous),
+            videoMode: defaultVideoMode,
+            status: 'PENDING',
+          })),
+        });
+
+        // Pre-seed cast options from cast_plan if returned in ANIMATED_SHORT mode
+        if (projectFormat === 'ANIMATED_SHORT' && result.data.cast_plan && result.data.cast_plan.length > 0) {
+          await tx.characterOption.deleteMany({ where: { projectId } });
+          await tx.characterOption.createMany({
+            data: result.data.cast_plan.map((c, idx) => ({
+              projectId,
+              name: c.name,
+              role: c.role,
+              archetype: c.archetype,
+              visualDescriptionEn: c.visual_description_en,
+              portraitPromptEn: c.portrait_prompt_en,
+              consistencyTokensEn: c.consistency_tokens_en,
+              voiceId: c.voice_id || (idx === 0 ? 'fr-FR-EloiseNeural' : 'fr-FR-HenriNeural'),
+              isPrimary: Boolean(c.is_primary || idx === 0),
+              isSelected: true,
+              status: 'PENDING',
+            })),
+          });
+        }
+      });
+
+      await publishEvent({
+        projectId,
+        type: 'PROJECT_UPDATED',
+        stage: 'SCRIPT',
+        status: 'SCRIPT_READY',
+        progressPct: 100,
+        message: `Scénario généré : ${result.data.scenes.length} scènes, ${result.data.word_count} mots.`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.project.update({
+        where: { id: projectId },
+        data: { status: 'FAILED', errorMessage: message },
+      });
+      await publishEvent({ projectId, type: 'ERROR', stage: 'SCRIPT', message });
+      throw err;
+    }
+  }
+
+  async handleProposeCharacters(projectId: string): Promise<void> {
+    const project = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      include: {
+        scenes: { orderBy: { order: 'asc' } },
+        characters: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!project.fullScript || !project.visualBible) {
+      throw new Error('Scénario et Visual Bible requis avant de proposer des personnages.');
+    }
+
+    const { routing, appSetting } = await resolveProjectRouting(projectId);
+    const scriptProvider = this.registry.getScript(routing.script.provider);
+    const scriptKey = await getDecryptedProviderKey(routing.script.provider);
+    const projectFormat = (project.projectFormat || 'FACELESS_NARRATION') as ProjectFormat;
+
+    try {
+      // Collect unique character names referenced across scenes
+      const sceneCharNames = Array.from(
+        new Set(
+          project.scenes.flatMap((s) => {
+            const arr = Array.isArray(s.charactersInScene) ? (s.charactersInScene as string[]) : [];
+            const dlgs = Array.isArray(s.dialogues)
+              ? (s.dialogues as unknown as DialogueLine[]).map((d) => d.speaker)
+              : [];
+            return [...arr, ...dlgs].map((n) => n?.trim()).filter(Boolean);
+          }),
+        ),
+      );
+
+      // If ANIMATED_SHORT already has pre-seeded PENDING cast from cast_plan (no images yet), generate their portraits directly!
+      let targetChars = project.characters;
+      const shouldReusePreseeded =
+        projectFormat === 'ANIMATED_SHORT' &&
+        targetChars.length > 0 &&
+        targetChars.every((c) => !c.imageKey);
+
+      if (!shouldReusePreseeded) {
+        const proposalsRes = await scriptProvider.proposeCharacters(
+          {
+            title: project.title,
+            fullScript: project.fullScript,
+            visualBible: project.visualBible as VisualBible,
+            projectFormat,
+            expectedCharacterNames: sceneCharNames,
+            signaturePropEn: project.signaturePropEn || undefined,
+            count: projectFormat === 'ANIMATED_SHORT' ? Math.max(3, Math.min(sceneCharNames.length || 4, 5)) : 3,
+            systemPrompt:
+              projectFormat === 'ANIMATED_SHORT' ? undefined : appSetting?.characterSystemPrompt || undefined,
+          },
+          { apiKey: scriptKey, model: routing.script.model },
+        );
+
+        await recordJobLog({ projectId, stage: 'CHARACTER_PROPOSALS', usage: proposalsRes.usage });
+
+        await prisma.characterOption.deleteMany({ where: { projectId } });
+        const created = [];
+        for (let idx = 0; idx < proposalsRes.data.length; idx++) {
+          const p = proposalsRes.data[idx];
+          const row = await prisma.characterOption.create({
+            data: {
+              projectId,
+              name: p.name,
+              role: p.role,
+              archetype: p.archetype,
+              visualDescriptionEn: p.visual_description_en,
+              portraitPromptEn: p.portrait_prompt_en,
+              consistencyTokensEn: p.consistency_tokens_en,
+              voiceId: p.voice_id || (idx === 0 ? 'fr-FR-EloiseNeural' : 'fr-FR-HenriNeural'),
+              isPrimary: Boolean(p.is_primary || idx === 0),
+              // In ANIMATED_SHORT, select the whole cast by default; in FACELESS, user picks 1
+              isSelected: projectFormat === 'ANIMATED_SHORT',
+              status: 'GENERATING',
+            },
+          });
+          created.push(row);
+        }
+        targetChars = created;
+      } else {
+        await prisma.characterOption.updateMany({
+          where: { projectId },
+          data: { status: 'GENERATING', errorLog: null },
+        });
+      }
+
+      await publishEvent({
+        projectId,
+        type: 'PROGRESS',
+        stage: 'CHARACTERS',
+        message: `Génération des portraits pour ${targetChars.length} personnage(s)...`,
+      });
+
+      await Promise.all(targetChars.map((char) => this.handleRegenerateCharacterPortrait(projectId, char.id)));
+
+      await prisma.project.update({
+        where: { id: projectId },
+        data: { status: 'CHARACTERS_READY', currentStage: 'CHARACTERS', errorMessage: null },
+      });
+      await publishEvent({
+        projectId,
+        type: 'PROJECT_UPDATED',
+        stage: 'CHARACTERS',
+        status: 'CHARACTERS_READY',
+        message: 'Portraits du casting prêts pour validation.',
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.project.update({
+        where: { id: projectId },
+        data: { status: 'FAILED', errorMessage: message },
+      });
+      await publishEvent({ projectId, type: 'ERROR', stage: 'CHARACTERS', message });
+      throw err;
+    }
+  }
+
+  async handleRegenerateCharacterPortrait(projectId: string, characterId: string): Promise<void> {
+    const [project, char] = await Promise.all([
+      prisma.project.findUniqueOrThrow({ where: { id: projectId } }),
+      prisma.characterOption.findUniqueOrThrow({ where: { id: characterId } }),
+    ]);
+    const { routing } = await resolveProjectRouting(projectId);
+    const imageProvider = this.registry.getImage(routing.image.provider);
+    const apiKey = await getDecryptedProviderKey(routing.image.provider);
+
+    try {
+      const res = await imageProvider.generateImage(
+        {
+          prompt: char.portraitPromptEn,
+          visualBible: (project.visualBible as VisualBible) || undefined,
+          signaturePropEn: char.isPrimary ? project.signaturePropEn || undefined : undefined,
+          aspectRatio: '9:16',
+        },
+        { apiKey, model: routing.image.model },
+      );
+
+      const key = `projects/${projectId}/characters/${characterId}-${Date.now()}.${res.data.extension}`;
+      await this.storage.uploadBuffer(key, res.data.buffer, res.data.mimeType);
+      await recordJobLog({ projectId, stage: 'CHARACTER_IMAGE', usage: res.usage });
+
+      await prisma.characterOption.update({
+        where: { id: characterId },
+        data: { imageKey: key, status: 'READY', errorLog: null },
+      });
+      await publishEvent({
+        projectId,
+        type: 'CHARACTER_UPDATED',
+        entityId: characterId,
+        status: 'READY',
+        message: `Portrait de "${char.name}" généré.`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.characterOption.update({
+        where: { id: characterId },
+        data: { status: 'FAILED', errorLog: message },
+      });
+      await publishEvent({
+        projectId,
+        type: 'CHARACTER_UPDATED',
+        entityId: characterId,
+        status: 'FAILED',
+        message,
+      });
+    }
+  }
+
+  async handleDraftCharacterSheetPrompt(projectId: string, mode: CharacterSheetMode): Promise<void> {
+    const project = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      include: { scenes: { orderBy: { order: 'asc' } } },
+    });
+    if (!project.fullScript || !project.visualBible) {
+      throw new Error('Scénario et Visual Bible requis avant de générer le prompt de planche.');
+    }
+
+    const { routing } = await resolveProjectRouting(projectId);
+    const scriptProvider = this.registry.getScript(routing.script.provider);
+    const apiKey = await getDecryptedProviderKey(routing.script.provider);
+
+    const expectedNames = Array.from(
+      new Set(
+        project.scenes.flatMap((s) => {
+          const arr = Array.isArray(s.charactersInScene) ? (s.charactersInScene as string[]) : [];
+          const dlgs = Array.isArray(s.dialogues)
+            ? (s.dialogues as unknown as DialogueLine[]).map((d) => d.speaker)
+            : [];
+          return [...arr, ...dlgs].map((n) => n?.trim()).filter(Boolean);
+        }),
+      ),
+    );
+
+    try {
+      const res = await scriptProvider.draftCharacterSheetPrompt(
+        {
+          title: project.title,
+          fullScript: project.fullScript,
+          visualBible: project.visualBible as VisualBible,
+          mode,
+          expectedCharacterNames: expectedNames,
+          signaturePropEn: project.signaturePropEn || undefined,
+        },
+        { apiKey, model: routing.script.model },
+      );
+
+      await recordJobLog({ projectId, stage: 'CHARACTER_SHEET_PROMPT', usage: res.usage });
+
+      await prisma.project.update({
+        where: { id: projectId },
+        data: {
+          characterSheetMode: mode,
+          characterSheetPrompt: res.data.prompt,
+          characterSheetStatus: 'DRAFT_READY',
+          errorMessage: null,
+        },
+      });
+
+      await publishEvent({
+        projectId,
+        type: 'PROJECT_UPDATED',
+        stage: 'CHARACTERS',
+        message: 'Prompt de Planche Personnages pré-rempli ! Vous pouvez l’éditer puis générer la planche.',
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.project.update({
+        where: { id: projectId },
+        data: { characterSheetStatus: 'FAILED', errorMessage: message },
+      });
+      await publishEvent({ projectId, type: 'ERROR', stage: 'CHARACTERS', message });
+      throw err;
+    }
+  }
+
+  async handleGenerateCharacterSheet(projectId: string): Promise<void> {
+    const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
+    if (!project.characterSheetPrompt?.trim()) {
+      throw new Error('Prompt de Planche Personnages manquant.');
+    }
+
+    const { routing } = await resolveProjectRouting(projectId);
+    const imageProvider = this.registry.getImage(routing.image.provider);
+    const apiKey = await getDecryptedProviderKey(routing.image.provider);
+
+    try {
+      // Send the user's exact/edited sheet prompt cleanly (ASCII-safe)
+      const cleanPrompt = stripFrenchAccents(project.characterSheetPrompt.trim());
+      const res = await imageProvider.generateImage(
+        {
+          prompt: cleanPrompt,
+          aspectRatio: '9:16',
+        },
+        { apiKey, model: routing.image.model },
+      );
+
+      const key = `projects/${projectId}/characters/sheet-${Date.now()}.${res.data.extension}`;
+      await this.storage.uploadBuffer(key, res.data.buffer, res.data.mimeType);
+      await recordJobLog({ projectId, stage: 'CHARACTER_SHEET_IMAGE', usage: res.usage });
+
+      await prisma.project.update({
+        where: { id: projectId },
+        data: {
+          characterSheetImageKey: key,
+          characterSheetStatus: 'READY',
+          status: 'CHARACTERS_READY',
+          errorMessage: null,
+        },
+      });
+
+      await publishEvent({
+        projectId,
+        type: 'PROJECT_UPDATED',
+        stage: 'CHARACTERS',
+        status: 'CHARACTERS_READY',
+        message: 'Planche Personnages 9:16 prête ! Validez-la pour passer aux scènes.',
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.project.update({
+        where: { id: projectId },
+        data: { characterSheetStatus: 'FAILED', errorMessage: message },
+      });
+      await publishEvent({ projectId, type: 'ERROR', stage: 'CHARACTERS', message });
+      throw err;
+    }
+  }
+
+  async handleGenerateProjectImagesOrdered(projectId: string, sceneIds: string[]): Promise<void> {
+    const [project, allScenes] = await Promise.all([
+      prisma.project.findUniqueOrThrow({ where: { id: projectId } }),
+      prisma.scene.findMany({ where: { projectId }, orderBy: { order: 'asc' } }),
+    ]);
+    const totalScenes = allScenes.length;
+    const scenes = allScenes.filter((s) => sceneIds.includes(s.id));
+
+    for (const scene of scenes) {
+      try {
+        // Closed-loop TikTok retention rule: last scene image = exact copy of Scene 1!
+        if (project.closedLoopEnding && totalScenes >= 2 && scene.order === totalScenes) {
+          const freshFirst = await prisma.scene.findFirst({ where: { projectId, order: 1 } });
+          if (freshFirst?.imageKey) {
+            await prisma.scene.update({
+              where: { id: scene.id },
+              data: { imageKey: freshFirst.imageKey, status: 'IMAGE_READY', errorLog: null },
+            });
+            await publishEvent({
+              projectId,
+              type: 'SCENE_UPDATED',
+              stage: 'SCENES',
+              entityId: scene.id,
+              status: 'IMAGE_READY',
+              progressPct: 100,
+              message: `Boucle fermée : Scène ${scene.order} copiée depuis Scène 1 (0 $).`,
+            });
+            continue;
+          }
+        }
+        await this.handleGenerateSceneImage(projectId, scene.id);
+      } catch (err) {
+        console.error(
+          `[ImagesOrdered] Scene ${scene.order} failed, continuing next scenes:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+  }
+
+  async handleGenerateSceneImage(projectId: string, sceneId: string): Promise<void> {
+    const [project, scene] = await Promise.all([
+      prisma.project.findUniqueOrThrow({
+        where: { id: projectId },
+        include: {
+          characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+        },
+      }),
+      prisma.scene.findUniqueOrThrow({ where: { id: sceneId } }),
+    ]);
+
+    const { routing } = await resolveProjectRouting(projectId);
+    const imageProvider = this.registry.getImage(routing.image.provider);
+    const apiKey = await getDecryptedProviderKey(routing.image.provider);
+
+    const sceneCharNames = Array.isArray(scene.charactersInScene)
+      ? (scene.charactersInScene as string[]).map((n) => n.toLowerCase().trim())
+      : [];
+
+    const useUnifiedSheet =
+      Boolean(project.characterSheetImageKey) &&
+      project.characterSheetMode !== 'INDIVIDUAL_PORTRAITS';
+
+    const referenceImages: ReferenceImageInput[] = [];
+    let combinedTokens = '';
+    let scenePromptToSend = scene.imagePrompt;
+
+    if (routing.render.useCharacterReference) {
+      if (useUnifiedSheet && project.characterSheetImageKey) {
+        try {
+          const sheetBuf = await this.storage.downloadBuffer(project.characterSheetImageKey);
+          referenceImages.push({
+            label:
+              'Master Character Reference Sheet (preserve exact character designs, textures, outfits, faces, and colour accents from this sheet)',
+            buffer: sheetBuf,
+            mimeType: project.characterSheetImageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
+          });
+          const presentNames = Array.isArray(scene.charactersInScene)
+            ? (scene.charactersInScene as string[]).map(stripFrenchAccents).join(', ')
+            : '';
+          scenePromptToSend = `Using the exact same characters and identical designs as the reference sheet in <IMAGE_0>, create scene image ${scene.order}, vertical 9:16, no text. ${presentNames ? `Characters visible in this frame: ${presentNames}. ` : ''}Eye-level framing capturing the moment of tension: ${stripFrenchAccents(scene.imagePrompt)}. Sharp, bright, clear expressive faces, full frame, no text.`;
+        } catch {
+          // fall through cleanly
+        }
+      } else {
+        let matchedChars =
+          sceneCharNames.length > 0
+            ? project.characters.filter((c) =>
+                sceneCharNames.some(
+                  (name) => c.name.toLowerCase().includes(name) || name.includes(c.name.toLowerCase()),
+                ),
+              )
+            : [];
+
+        if (matchedChars.length === 0 && project.characters.length > 0) {
+          matchedChars = [project.characters[0]];
+        }
+
+        combinedTokens = matchedChars.map((c) => `${c.name}: ${c.consistencyTokensEn}`).join(' | ');
+
+        for (const char of matchedChars.slice(0, 4)) {
+          if (!char.imageKey) continue;
+          try {
+            const buf = await this.storage.downloadBuffer(char.imageKey);
+            referenceImages.push({
+              label: `Character "${char.name}" (${char.role}): ${char.consistencyTokensEn}`,
+              buffer: buf,
+              mimeType: char.imageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
+            });
+          } catch {
+            // ignore missing ref
+          }
+        }
+      }
+
+      // Shot-to-shot visual continuity: attach previous scene image when continueFromPrevious is enabled!
+      if (scene.continueFromPrevious && scene.order > 1 && referenceImages.length < 5) {
+        const prevScene = await prisma.scene.findFirst({
+          where: { projectId, order: scene.order - 1 },
+        });
+        if (prevScene?.imageKey) {
+          try {
+            const prevBuf = await this.storage.downloadBuffer(prevScene.imageKey);
+            referenceImages.push({
+              label:
+                'Previous shot visual continuity (keep exact same background environment, lighting, camera world, and props)',
+              buffer: prevBuf,
+              mimeType: prevScene.imageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
+            });
+          } catch {
+            // ignore missing previous image
+          }
+        }
+      }
+    }
+
+    try {
+      const res = await imageProvider.generateImage(
+        {
+          prompt: scenePromptToSend,
+          visualBible: (project.visualBible as VisualBible) || undefined,
+          characterTokens: combinedTokens || undefined,
+          signaturePropEn: project.signaturePropEn || undefined,
+          referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
+          aspectRatio: '9:16',
+        },
+        { apiKey, model: routing.image.model },
+      );
+
+      const key = `projects/${projectId}/scenes/${scene.order}/image-${Date.now()}.${res.data.extension}`;
+      await this.storage.uploadBuffer(key, res.data.buffer, res.data.mimeType);
+      await recordJobLog({ projectId, sceneId, stage: 'IMAGE', usage: res.usage });
+
+      await prisma.scene.update({
+        where: { id: sceneId },
+        data: { imageKey: key, status: 'IMAGE_READY', errorLog: null },
+      });
+
+      const allScenes = await prisma.scene.findMany({ where: { projectId } });
+      const readyCount = allScenes.filter((s) => Boolean(s.imageKey)).length;
+      const pct = Math.round((readyCount / Math.max(allScenes.length, 1)) * 100);
+
+      if (readyCount === allScenes.length) {
+        await prisma.project.update({
+          where: { id: projectId },
+          data: { status: 'IMAGES_READY', progressPct: 100 },
+        });
+      } else {
+        await prisma.project.update({
+          where: { id: projectId },
+          data: { progressPct: pct },
+        });
+      }
+
+      await publishEvent({
+        projectId,
+        type: 'SCENE_UPDATED',
+        stage: 'SCENES',
+        entityId: sceneId,
+        status: 'IMAGE_READY',
+        progressPct: pct,
+        message: `Image scène ${scene.order}/${allScenes.length} prête${referenceImages.length > 1 ? ` (${referenceImages.length} refs)` : ''}.`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.scene.update({
+        where: { id: sceneId },
+        data: { status: 'FAILED', errorLog: message },
+      });
+      await publishEvent({
+        projectId,
+        type: 'SCENE_UPDATED',
+        stage: 'SCENES',
+        entityId: sceneId,
+        status: 'FAILED',
+        message: `Échec image scène ${scene.order}: ${message}`,
+      });
+      throw err;
+    }
+  }
+
+  async handleSynthesizeProjectAudio(projectId: string): Promise<void> {
+    const [project, { routing }] = await Promise.all([
+      prisma.project.findUniqueOrThrow({
+        where: { id: projectId },
+        include: {
+          characters: true,
+          scenes: { orderBy: { order: 'asc' } },
+        },
+      }),
+      resolveProjectRouting(projectId),
+    ]);
+
+    const ttsProvider = this.registry.getTTS(routing.tts.provider);
+    const defaultVoice = routing.tts.voice || 'fr-FR-HenriNeural';
+    const rate = routing.tts.rate || '+5%';
+    const isMultiVoice = project.audioMode === 'MULTI_VOICE_TTS' || project.projectFormat === 'ANIMATED_SHORT';
+
+    const voiceLookup = (speaker: string): string => {
+      const norm = speaker.toLowerCase().trim();
+      const match = project.characters.find(
+        (c) => c.name.toLowerCase().includes(norm) || norm.includes(c.name.toLowerCase()),
+      );
+      return match?.voiceId || defaultVoice;
+    };
+
+    for (const scene of project.scenes) {
+      if (scene.audioKey && scene.audioDurationMs) continue;
+
+      const dialogues = Array.isArray(scene.dialogues)
+        ? (scene.dialogues as unknown as DialogueLine[]).filter((d) => d.line_fr?.trim())
+        : [];
+
+      if (isMultiVoice && dialogues.length > 1) {
+        // Multi-voice dialogue synthesis: synthesize each speaker line with their own voice & concat with 150ms natural pauses
+        const workDir = mkdtempSync(join(tmpdir(), `virale-mv-${scene.order}-`));
+        try {
+          const lineFiles: string[] = [];
+          const combinedWords: WordTimestamp[] = [];
+          let offsetMs = 0;
+          let totalChars = 0;
+          const startedAt = Date.now();
+
+          const pausePath = join(workDir, 'pause.wav');
+          await execFileAsync('ffmpeg', [
+            '-y',
+            '-f',
+            'lavfi',
+            '-i',
+            'anullsrc=r=48000:cl=stereo',
+            '-t',
+            '0.15',
+            pausePath,
+          ]);
+
+          for (let li = 0; li < dialogues.length; li++) {
+            const line = dialogues[li];
+            const voice = voiceLookup(line.speaker);
+            const seg = await ttsProvider.synthesizeSpeech(
+              { text: line.line_fr.trim(), voice, rate },
+              {},
+            );
+            totalChars += line.line_fr.length;
+
+            const rawMp3 = join(workDir, `line_${li}.mp3`);
+            const normWav = join(workDir, `line_${li}.wav`);
+            writeFileSync(rawMp3, seg.data.buffer);
+            await execFileAsync('ffmpeg', ['-y', '-i', rawMp3, '-ar', '48000', '-ac', '2', normWav]);
+            lineFiles.push(normWav);
+
+            for (const w of seg.data.words) {
+              combinedWords.push({
+                word: w.word,
+                startMs: offsetMs + w.startMs,
+                endMs: offsetMs + w.endMs,
+              });
+            }
+            offsetMs += seg.data.durationMs;
+
+            if (li < dialogues.length - 1) {
+              lineFiles.push(pausePath);
+              offsetMs += 150;
+            }
+          }
+
+          const listFile = join(workDir, 'list.txt');
+          writeFileSync(
+            listFile,
+            lineFiles.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'),
+          );
+          const mergedMp3 = join(workDir, 'scene_merged.mp3');
+          await execFileAsync('ffmpeg', [
+            '-y',
+            '-f',
+            'concat',
+            '-safe',
+            '0',
+            '-i',
+            listFile,
+            '-c:a',
+            'libmp3lame',
+            '-b:a',
+            '192k',
+            mergedMp3,
+          ]);
+
+          const finalDurMs = await probeMediaDurationMs(mergedMp3);
+          const key = `projects/${projectId}/scenes/${scene.order}/audio-mv-${Date.now()}.mp3`;
+          await this.storage.uploadBuffer(key, readFileSync(mergedMp3), 'audio/mpeg');
+          await recordJobLog({
+            projectId,
+            sceneId: scene.id,
+            stage: 'TTS_MULTI_VOICE',
+            usage: {
+              provider: 'edge-tts',
+              model: 'multi-voice-cast',
+              audioCharacters: totalChars,
+              costUsd: 0,
+              durationMs: Date.now() - startedAt,
+            },
+          });
+
+          await prisma.scene.update({
+            where: { id: scene.id },
+            data: {
+              audioKey: key,
+              audioDurationMs: finalDurMs,
+              wordTimestamps: combinedWords,
+            },
+          });
+
+          await publishEvent({
+            projectId,
+            type: 'SCENE_UPDATED',
+            entityId: scene.id,
+            message: `Dialogues multi-voix scène ${scene.order}/${project.scenes.length} prêts (${(finalDurMs / 1000).toFixed(1)}s).`,
+          });
+        } finally {
+          rmSync(workDir, { recursive: true, force: true });
+        }
+      } else {
+        const chosenVoice =
+          isMultiVoice && dialogues.length === 1 ? voiceLookup(dialogues[0].speaker) : defaultVoice;
+        const textToSpeak = dialogues.length === 1 ? dialogues[0].line_fr.trim() : scene.narrationText;
+
+        const res = await ttsProvider.synthesizeSpeech(
+          { text: textToSpeak, voice: chosenVoice, rate },
+          {},
+        );
+
+        const key = `projects/${projectId}/scenes/${scene.order}/audio-${Date.now()}.${res.data.extension}`;
+        await this.storage.uploadBuffer(key, res.data.buffer, res.data.mimeType);
+        await recordJobLog({ projectId, sceneId: scene.id, stage: 'TTS', usage: res.usage });
+
+        await prisma.scene.update({
+          where: { id: scene.id },
+          data: {
+            audioKey: key,
+            audioDurationMs: res.data.durationMs,
+            wordTimestamps: res.data.words,
+          },
+        });
+
+        await publishEvent({
+          projectId,
+          type: 'SCENE_UPDATED',
+          entityId: scene.id,
+          message: `Voix off scène ${scene.order}/${project.scenes.length} prête (${(res.data.durationMs / 1000).toFixed(1)}s).`,
+        });
+      }
+    }
+  }
+
+  async handleAnimateScene(projectId: string, sceneId: string): Promise<void> {
+    const [project, scene] = await Promise.all([
+      prisma.project.findUniqueOrThrow({ where: { id: projectId } }),
+      prisma.scene.findUniqueOrThrow({ where: { id: sceneId } }),
+    ]);
+    if (!scene.imageKey) {
+      throw new Error(`Scène ${scene.order} sans image.`);
+    }
+
+    const { routing } = await resolveProjectRouting(projectId);
+    const imageBuffer = await this.storage.downloadBuffer(scene.imageKey);
+    const imageMimeType = scene.imageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+    const dialogues = Array.isArray(scene.dialogues)
+      ? (scene.dialogues as unknown as DialogueLine[])
+      : [];
+    const targetDurationSec = scene.audioDurationMs
+      ? Math.max(3, Math.ceil(scene.audioDurationMs / 1000))
+      : Math.max(4, Math.round(scene.estimatedDurationSec || 5));
+
+    const primaryProvider =
+      scene.videoMode === 'KEN_BURNS' ? 'ffmpeg-ken-burns' : routing.video.provider;
+    const fallbackProvider = scene.videoMode === 'KEN_BURNS' ? null : routing.video.fallback;
+    const generateNativeAudio = project.audioMode === 'NATIVE_VIDEO';
+
+    try {
+      const { result, usedFallback } = await this.registry.executeWithFallback({
+        primaryName: primaryProvider,
+        fallbackName: fallbackProvider,
+        execute: async (providerName) => {
+          const provider = this.registry.getVideo(providerName);
+          const apiKey =
+            providerName === 'ffmpeg-ken-burns' ? undefined : await getDecryptedProviderKey(providerName);
+          return provider.animateScene(
+            {
+              imageBuffer,
+              imageMimeType,
+              motionPrompt: scene.motionPrompt,
+              durationSec: targetDurationSec,
+              aspectRatio: '9:16',
+              sceneIndex: scene.order,
+              dialogues,
+              sfxEn: scene.sfxEn || undefined,
+              generateNativeAudio,
+            },
+            {
+              apiKey,
+              model: providerName === routing.video.provider ? routing.video.model : undefined,
+            },
+          );
+        },
+        onFallback: (err, fb) => {
+          console.warn(
+            `[Video Fallback] Scène ${scene.order}: ${primaryProvider} a échoué (${err instanceof Error ? err.message : err}), bascule vers ${fb}`,
+          );
+        },
+      });
+
+      const key = `projects/${projectId}/scenes/${scene.order}/video-${Date.now()}.${result.data.extension}`;
+      await this.storage.uploadBuffer(key, result.data.buffer, result.data.mimeType);
+      await recordJobLog({
+        projectId,
+        sceneId,
+        stage: 'VIDEO',
+        usage: result.usage,
+        status: usedFallback ? 'FALLBACK' : 'SUCCESS',
+      });
+
+      await prisma.scene.update({
+        where: { id: sceneId },
+        data: { videoKey: key, status: 'VIDEO_READY', errorLog: null },
+      });
+
+      const allScenes = await prisma.scene.findMany({ where: { projectId } });
+      const readyCount = allScenes.filter((s) => Boolean(s.videoKey)).length;
+      const pct = Math.round((readyCount / Math.max(allScenes.length, 1)) * 100);
+
+      if (readyCount === allScenes.length) {
+        await prisma.project.update({
+          where: { id: projectId },
+          data: { status: 'VIDEOS_READY', progressPct: 100 },
+        });
+      } else {
+        await prisma.project.update({
+          where: { id: projectId },
+          data: { progressPct: pct },
+        });
+      }
+
+      await publishEvent({
+        projectId,
+        type: 'SCENE_UPDATED',
+        stage: 'VIDEOS',
+        entityId: sceneId,
+        status: 'VIDEO_READY',
+        progressPct: pct,
+        message: `Clip vidéo scène ${scene.order}/${allScenes.length} prêt${usedFallback ? ' (fallback Ken Burns)' : ''}.`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.scene.update({
+        where: { id: sceneId },
+        data: { status: 'FAILED', errorLog: message },
+      });
+      await publishEvent({
+        projectId,
+        type: 'SCENE_UPDATED',
+        stage: 'VIDEOS',
+        entityId: sceneId,
+        status: 'FAILED',
+        message: `Échec vidéo scène ${scene.order}: ${message}`,
+      });
+      throw err;
+    }
+  }
+
+  async handleRenderProject(projectId: string): Promise<void> {
+    const workDir = mkdtempSync(join(tmpdir(), `virale-render-${projectId}-`));
+    try {
+      const initialProject = await prisma.project.findUniqueOrThrow({
+        where: { id: projectId },
+        include: { scenes: { orderBy: { order: 'asc' } } },
+      });
+      const audioMode = (initialProject.audioMode || 'SINGLE_TTS') as ProjectAudioMode;
+
+      // Always synthesize TTS fallback for non-native scenes (or Ken Burns scenes) so no scene is ever silent
+      const needsTts =
+        audioMode !== 'NATIVE_VIDEO' ||
+        initialProject.scenes.some((s) => s.videoMode === 'KEN_BURNS' && !s.audioKey);
+
+      if (needsTts) {
+        await prisma.project.update({ where: { id: projectId }, data: { progressPct: 25 } });
+        await publishEvent({
+          projectId,
+          type: 'PROGRESS',
+          stage: 'EXPORT',
+          status: 'RENDERING',
+          progressPct: 25,
+          message:
+            audioMode === 'MULTI_VOICE_TTS'
+              ? 'Synthèse des dialogues multi-voix par personnage...'
+              : 'Vérification / synthèse des pistes voix off...',
+        });
+        await this.handleSynthesizeProjectAudio(projectId);
+      }
+
+      const [project, { routing, appSetting }] = await Promise.all([
+        prisma.project.findUniqueOrThrow({
+          where: { id: projectId },
+          include: { scenes: { orderBy: { order: 'asc' } } },
+        }),
+        resolveProjectRouting(projectId),
+      ]);
+
+      await prisma.project.update({ where: { id: projectId }, data: { progressPct: 45 } });
+      await publishEvent({
+        projectId,
+        type: 'PROGRESS',
+        stage: 'EXPORT',
+        status: 'RENDERING',
+        progressPct: 45,
+        message: 'Téléchargement des clips et préparation de la timeline FFmpeg...',
+      });
+
+      const sceneInputs = [];
+      for (const scene of project.scenes) {
+        if (!scene.videoKey) {
+          throw new Error(`Scène ${scene.order} sans clip vidéo.`);
+        }
+        const videoPath = join(workDir, `scene_${scene.order}.mp4`);
+        await this.storage.downloadToFile(scene.videoKey, videoPath);
+
+        const useNativeAudio = audioMode === 'NATIVE_VIDEO' && scene.videoMode === 'AI';
+        let audioPath: string | undefined;
+        if (scene.audioKey) {
+          audioPath = join(workDir, `audio_${scene.order}.mp3`);
+          await this.storage.downloadToFile(scene.audioKey, audioPath);
+        } else if (!useNativeAudio) {
+          throw new Error(`Scène ${scene.order} sans piste audio TTS.`);
+        }
+
+        sceneInputs.push({
+          order: scene.order,
+          videoPath,
+          audioPath,
+          audioDurationMs: scene.audioDurationMs ?? undefined,
+          useNativeAudio,
+          narrationText: scene.narrationText,
+          dialogues: Array.isArray(scene.dialogues)
+            ? (scene.dialogues as unknown as DialogueLine[])
+            : undefined,
+          words: (scene.wordTimestamps as WordTimestamp[]) || [],
+        });
+      }
+
+      let musicPath: string | undefined;
+      if (project.musicAssetId) {
+        const music = await prisma.musicAsset.findUnique({ where: { id: project.musicAssetId } });
+        if (music) {
+          musicPath = join(workDir, 'music.mp3');
+          await this.storage.downloadToFile(music.s3Key, musicPath);
+        }
+      }
+
+      const subtitleStyle = project.subtitleStyle
+        ? SubtitleStyleSchema.parse(project.subtitleStyle)
+        : appSetting?.defaultSubtitleStyle
+          ? SubtitleStyleSchema.parse(appSetting.defaultSubtitleStyle)
+          : DEFAULT_SUBTITLE_STYLE;
+
+      const outputPath = join(workDir, 'final.mp4');
+      const renderProvider = this.registry.getRender(routing.render.provider);
+
+      await prisma.project.update({ where: { id: projectId }, data: { progressPct: 70 } });
+      await publishEvent({
+        projectId,
+        type: 'PROGRESS',
+        stage: 'EXPORT',
+        status: 'RENDERING',
+        progressPct: 70,
+        message: 'Encodage MP4 1080×1920 + sous-titres dynamiques + audio ducking...',
+      });
+
+      const rendered = await renderProvider.renderTimeline({
+        scenes: sceneInputs,
+        audioMode,
+        endingCtaText: project.endingCtaText || undefined,
+        musicPath,
+        musicVolumeDb: routing.render.musicVolumeDb ?? -18,
+        transition: routing.render.transition ?? 'cut',
+        subtitleStyle,
+        outputPath,
+        workDir,
+      });
+
+      const finalKey = `projects/${projectId}/final/video-${Date.now()}.mp4`;
+      await this.storage.uploadFile(finalKey, rendered.data.outputPath, 'video/mp4');
+      await recordJobLog({ projectId, stage: 'RENDER', usage: rendered.usage });
+
+      await prisma.project.update({
+        where: { id: projectId },
+        data: {
+          finalVideoKey: finalKey,
+          finalDurationMs: rendered.data.durationMs,
+          status: 'COMPLETED',
+          currentStage: 'EXPORT',
+          progressPct: 100,
+          errorMessage: null,
+        },
+      });
+
+      await publishEvent({
+        projectId,
+        type: 'PROJECT_UPDATED',
+        stage: 'EXPORT',
+        status: 'COMPLETED',
+        progressPct: 100,
+        message: `Vidéo finale prête (${(rendered.data.durationMs / 1000).toFixed(1)}s, 1080×1920 MP4) !`,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.project.update({
+        where: { id: projectId },
+        data: { status: 'FAILED', errorMessage: message },
+      });
+      await publishEvent({ projectId, type: 'ERROR', stage: 'EXPORT', message });
+      throw err;
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  }
+
+  async handleProposeThumbnails(projectId: string): Promise<void> {
+    const project = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      include: { characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] } },
+    });
+    if (!project.fullScript || !project.visualBible) {
+      throw new Error('Scénario requis pour proposer des miniatures.');
+    }
+
+    const { routing, appSetting } = await resolveProjectRouting(projectId);
+    const scriptProvider = this.registry.getScript(routing.script.provider);
+    const apiKey = await getDecryptedProviderKey(routing.script.provider);
+
+    const castSummary = project.characters
+      .map((c) => `${c.name} (${c.role}): ${c.consistencyTokensEn}`)
+      .join(' | ');
+
+    const conceptsRes = await scriptProvider.proposeThumbnails(
+      {
+        title: project.title,
+        fullScript: project.fullScript,
+        visualBible: project.visualBible as VisualBible,
+        selectedCharacterDescription: castSummary || undefined,
+        count: 3,
+        systemPrompt: appSetting?.thumbnailSystemPrompt || undefined,
+      },
+      { apiKey, model: routing.script.model },
+    );
+
+    await recordJobLog({ projectId, stage: 'THUMBNAIL_CONCEPTS', usage: conceptsRes.usage });
+
+    await prisma.thumbnailOption.deleteMany({ where: { projectId } });
+    const created = [];
+    for (let i = 0; i < conceptsRes.data.length; i++) {
+      const c = conceptsRes.data[i];
+      const row = await prisma.thumbnailOption.create({
+        data: {
+          projectId,
+          conceptName: c.concept_name,
+          hookTextFr: c.hook_text_fr,
+          visualPromptEn: c.visual_prompt_en,
+          compositionNotes: c.composition_notes,
+          showTextOverlay: true,
+          isSelected: i === 0,
+          status: 'GENERATING',
+        },
+      });
+      created.push(row);
+    }
+
+    if (created[0]) {
+      await prisma.project.update({
+        where: { id: projectId },
+        data: { selectedThumbnailId: created[0].id },
+      });
+    }
+
+    await Promise.all(created.map((t) => this.handleRegenerateThumbnail(projectId, t.id)));
+  }
+
+  async handleRegenerateThumbnail(projectId: string, thumbnailId: string): Promise<void> {
+    const [project, thumb] = await Promise.all([
+      prisma.project.findUniqueOrThrow({
+        where: { id: projectId },
+        include: {
+          characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }], take: 3 },
+        },
+      }),
+      prisma.thumbnailOption.findUniqueOrThrow({ where: { id: thumbnailId } }),
+    ]);
+
+    const { routing } = await resolveProjectRouting(projectId);
+    const imageProvider = this.registry.getImage(routing.image.provider);
+    const apiKey = await getDecryptedProviderKey(routing.image.provider);
+
+    const referenceImages: ReferenceImageInput[] = [];
+    if (routing.render.useCharacterReference) {
+      for (const char of project.characters) {
+        if (!char.imageKey) continue;
+        try {
+          const buf = await this.storage.downloadBuffer(char.imageKey);
+          referenceImages.push({
+            label: `Character "${char.name}": ${char.consistencyTokensEn}`,
+            buffer: buf,
+            mimeType: char.imageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
+          });
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    try {
+      const imgRes = await imageProvider.generateImage(
+        {
+          prompt: thumb.visualPromptEn,
+          visualBible: (project.visualBible as VisualBible) || undefined,
+          characterTokens: project.characters.map((c) => c.consistencyTokensEn).join(' | ') || undefined,
+          signaturePropEn: project.signaturePropEn || undefined,
+          referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
+          aspectRatio: '9:16',
+        },
+        { apiKey, model: routing.image.model },
+      );
+
+      const rawKey = `projects/${projectId}/thumbnails/${thumbnailId}-raw-${Date.now()}.${imgRes.data.extension}`;
+      await this.storage.uploadBuffer(rawKey, imgRes.data.buffer, imgRes.data.mimeType);
+      await recordJobLog({ projectId, stage: 'THUMBNAIL_IMAGE', usage: imgRes.usage });
+
+      await prisma.thumbnailOption.update({
+        where: { id: thumbnailId },
+        data: { rawImageKey: rawKey },
+      });
+
+      await this.handleRerenderThumbnailOverlay(projectId, thumbnailId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.thumbnailOption.update({
+        where: { id: thumbnailId },
+        data: { status: 'FAILED', errorLog: message },
+      });
+      await publishEvent({
+        projectId,
+        type: 'THUMBNAIL_UPDATED',
+        entityId: thumbnailId,
+        status: 'FAILED',
+        message,
+      });
+    }
+  }
+
+  async handleRerenderThumbnailOverlay(projectId: string, thumbnailId: string): Promise<void> {
+    const thumb = await prisma.thumbnailOption.findUniqueOrThrow({ where: { id: thumbnailId } });
+    if (!thumb.rawImageKey) return;
+
+    const { routing } = await resolveProjectRouting(projectId);
+    const renderProvider = this.registry.getRender(routing.render.provider);
+
+    if (!thumb.showTextOverlay || !thumb.hookTextFr.trim()) {
+      await prisma.thumbnailOption.update({
+        where: { id: thumbnailId },
+        data: { finalImageKey: thumb.rawImageKey, status: 'READY', errorLog: null },
+      });
+      await publishEvent({
+        projectId,
+        type: 'THUMBNAIL_UPDATED',
+        entityId: thumbnailId,
+        status: 'READY',
+        message: `Miniature "${thumb.conceptName}" prête.`,
+      });
+      return;
+    }
+
+    const workDir = mkdtempSync(join(tmpdir(), 'virale-thumb-'));
+    try {
+      const rawBuf = await this.storage.downloadBuffer(thumb.rawImageKey);
+      const inPath = join(workDir, 'raw.png');
+      const outPath = join(workDir, 'final.png');
+      writeFileSync(inPath, rawBuf);
+
+      await renderProvider.renderThumbnailOverlay({
+        inputImagePath: inPath,
+        outputImagePath: outPath,
+        hookText: thumb.hookTextFr,
+      });
+
+      const finalKey = `projects/${projectId}/thumbnails/${thumbnailId}-final-${Date.now()}.png`;
+      await this.storage.uploadBuffer(finalKey, readFileSync(outPath), 'image/png');
+
+      await prisma.thumbnailOption.update({
+        where: { id: thumbnailId },
+        data: { finalImageKey: finalKey, status: 'READY', errorLog: null },
+      });
+
+      await publishEvent({
+        projectId,
+        type: 'THUMBNAIL_UPDATED',
+        entityId: thumbnailId,
+        status: 'READY',
+        message: `Miniature "${thumb.conceptName}" prête avec accroche.`,
+      });
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  }
+
+  async handleRenderScene1Thumbnail(params: {
+    projectId: string;
+    thumbnailId: string;
+    sourceImageKey: string;
+    titleText: string;
+    partBadgeText?: string;
+  }): Promise<void> {
+    const { projectId, thumbnailId, sourceImageKey, titleText, partBadgeText } = params;
+    const { routing } = await resolveProjectRouting(projectId);
+    const renderProvider = this.registry.getRender(routing.render.provider);
+    const workDir = mkdtempSync(join(tmpdir(), 'virale-s1thumb-'));
+
+    try {
+      const rawBuf = await this.storage.downloadBuffer(sourceImageKey);
+      const inPath = join(workDir, 'scene1.png');
+      const outPath = join(workDir, 'scene1_thumb.png');
+      writeFileSync(inPath, rawBuf);
+
+      await renderProvider.renderScene1Thumbnail({
+        inputImagePath: inPath,
+        outputImagePath: outPath,
+        titleText,
+        partBadgeText,
+      });
+
+      const finalKey = `projects/${projectId}/thumbnails/${thumbnailId}-scene1-${Date.now()}.png`;
+      await this.storage.uploadBuffer(finalKey, readFileSync(outPath), 'image/png');
+
+      await prisma.thumbnailOption.updateMany({
+        where: { projectId },
+        data: { isSelected: false },
+      });
+      await prisma.thumbnailOption.update({
+        where: { id: thumbnailId },
+        data: {
+          finalImageKey: finalKey,
+          isSelected: true,
+          status: 'READY',
+          errorLog: null,
+        },
+      });
+      await prisma.project.update({
+        where: { id: projectId },
+        data: { selectedThumbnailId: thumbnailId },
+      });
+
+      await publishEvent({
+        projectId,
+        type: 'THUMBNAIL_UPDATED',
+        entityId: thumbnailId,
+        status: 'READY',
+        message: 'Miniature Pro 3:4 sur fond flou prête à télécharger (0 $) !',
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await prisma.thumbnailOption.update({
+        where: { id: thumbnailId },
+        data: { status: 'FAILED', errorLog: message },
+      });
+      await publishEvent({
+        projectId,
+        type: 'THUMBNAIL_UPDATED',
+        entityId: thumbnailId,
+        status: 'FAILED',
+        message,
+      });
+      throw err;
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  }
+}

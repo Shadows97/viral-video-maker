@@ -1,0 +1,129 @@
+import { describe, it, expect } from 'vitest';
+import {
+  CHARACTER_SHEET_TEMPLATES,
+  countFrenchWords,
+  decryptSecret,
+  encryptSecret,
+  estimateCostUsd,
+  isStageUnlocked,
+  maskApiKey,
+  PipelineRoutingConfigSchema,
+  stripFrenchAccents,
+  StructuredStoryboardSchema,
+} from '../index';
+
+const TEST_MASTER_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+describe('@virale/shared crypto AES-256-GCM', () => {
+  it('encrypts and decrypts API keys faithfully', () => {
+    const raw = 'xai-super-secret-api-key-9876543210';
+    const enc = encryptSecret(raw, TEST_MASTER_KEY);
+    expect(enc.ciphertext).not.toContain(raw);
+    expect(decryptSecret(enc, TEST_MASTER_KEY)).toBe(raw);
+  });
+
+  it('rejects tampered ciphertext', () => {
+    const enc = encryptSecret('xai-key-1234567890', TEST_MASTER_KEY);
+    const tampered = { ...enc, ciphertext: Buffer.from('tampered').toString('base64') };
+    expect(() => decryptSecret(tampered, TEST_MASTER_KEY)).toThrow();
+  });
+
+  it('masks API keys cleanly', () => {
+    expect(maskApiKey('xai-abcde1234567890')).toBe('xai-****7890');
+    expect(maskApiKey('sk-proj-abcdef9999')).toBe('sk-****9999');
+  });
+});
+
+describe('@virale/shared storyboard, routing & stage gates', () => {
+  it('validates default routing config', () => {
+    const cfg = PipelineRoutingConfigSchema.parse({});
+    expect(cfg.research.provider).toBe('xai');
+    expect(cfg.video.fallback).toBe('ffmpeg-ken-burns');
+    expect(cfg.tts.provider).toBe('edge-tts');
+  });
+
+  it('counts French words accurately with apostrophes', () => {
+    const text = "L'histoire que personne n'a osé raconter sur l'océan.";
+    expect(countFrenchWords(text)).toBe(11);
+  });
+
+  it('enforces step-by-step stage validation gates', () => {
+    expect(isStageUnlocked('TOPIC', [])).toBe(true);
+    expect(isStageUnlocked('SCRIPT', [])).toBe(false);
+    expect(isStageUnlocked('SCRIPT', ['TOPIC'])).toBe(true);
+    expect(isStageUnlocked('VIDEOS', ['TOPIC', 'SCRIPT', 'CHARACTERS'])).toBe(false);
+    expect(isStageUnlocked('VIDEOS', ['TOPIC', 'SCRIPT', 'CHARACTERS', 'SCENES'])).toBe(true);
+  });
+
+  it('validates a complete structured storyboard', () => {
+    const sample = {
+      title_fr: 'Le mystère du phare abandonné',
+      full_voiceover_fr: 'Un texte complet de narration suffisamment long pour passer la validation de base.',
+      word_count: 165,
+      visual_bible_en: {
+        art_style: 'Dark cinematic realism',
+        color_palette: 'Deep teal and amber glow',
+        lighting: 'Moody chiaroscuro storm light',
+        character_sheet: 'Weathered 40yo lighthouse keeper in yellow oilskin coat',
+        environment_rules: 'Rocky North Atlantic island at dusk',
+      },
+      scenes: Array.from({ length: 16 }, (_, i) => ({
+        index: i + 1,
+        beat: i === 0 ? 'HOOK' : 'TENSION',
+        narration_fr: `Phrase de narration numéro ${i + 1} pour la scène.`,
+        estimated_duration: 3.8,
+        image_prompt_en: `Cinematic vertical shot of stormy lighthouse scene ${i + 1}, moody fog`,
+        motion_prompt_en: 'Slow cinematic camera push-in through mist',
+      })),
+    };
+    const parsed = StructuredStoryboardSchema.parse(sample);
+    expect(parsed.scenes).toHaveLength(16);
+  });
+
+  it('estimates model cost accurately', () => {
+    expect(estimateCostUsd({ model: 'grok-imagine-image-2.0', imagesCount: 10 })).toBeCloseTo(0.4, 4);
+    expect(estimateCostUsd({ model: 'ken-burns-30fps', videoSeconds: 60 })).toBe(0);
+  });
+
+  it('validates an ANIMATED_SHORT dialogue storyboard with multi-character continuity and CTA', () => {
+    const shortBoard = {
+      title_fr: 'Livraison au 99e étage',
+      full_voiceover_fr: 'Ne lâche pas ! Madame, sauvez le gâteau d’abord !',
+      word_count: 11,
+      signature_prop_en: 'Small pink pastry box tied with silk ribbon',
+      ending_cta_fr: 'ABONNE-TOI POUR LA SUITE',
+      visual_bible_en: {
+        art_style: 'Pixar 3D stylized animation, rich warm textures',
+        color_palette: 'Warm golden amber, forest green, soft pink',
+        lighting: 'Warm magical sunlit interior lanterns',
+        character_sheet: 'Energetic delivery girl in red apple cap and yellow jacket',
+        environment_rules: 'Giant wooden hotel built inside an ancient hollow tree',
+      },
+      scenes: Array.from({ length: 8 }, (_, i) => ({
+        index: i + 1,
+        beat: i === 0 ? 'HOOK' : i === 6 ? 'ESCALATION' : i === 7 ? 'CLIFFHANGER' : 'TENSION',
+        narration_fr: `Réplique dynamique scène ${i + 1}`,
+        estimated_duration: 5,
+        image_prompt_en: `Pixar 3D vertical shot inside giant tree hotel scene ${i + 1}`,
+        motion_prompt_en: 'Expressive facial animation and dynamic camera push',
+        characters_in_scene: i % 2 === 0 ? ['Léa', 'Brocoli'] : ['Léa', 'Ananas'],
+        dialogues: [
+          { speaker: 'Léa', line_fr: 'Ne lâche pas !', emotion: 'panicked' },
+          { speaker: 'Brocoli', line_fr: 'Sauvez le gâteau d’abord.', emotion: 'calm' },
+        ],
+        sfx_en: 'Rope creaking, brass bell ding',
+        continue_from_previous: i > 0 && i % 2 === 1,
+      })),
+    };
+    const parsed = StructuredStoryboardSchema.parse(shortBoard);
+    expect(parsed.ending_cta_fr).toBe('ABONNE-TOI POUR LA SUITE');
+    expect(parsed.scenes[1].continue_from_previous).toBe(true);
+    expect(parsed.scenes[0].dialogues).toHaveLength(2);
+  });
+
+  it('strips French accents for English character sheet prompts and exposes templates', () => {
+    expect(stripFrenchAccents('Maître Glaçon & Cédric — Éloïse')).toBe('Maitre Glacon & Cedric — Eloise');
+    expect(CHARACTER_SHEET_TEMPLATES.SHEET_FRUITS_3D.examplePrompt).toContain('Framboise');
+    expect(CHARACTER_SHEET_TEMPLATES.SHEET_PIXAR_3D.reusablePattern).toContain('plain light grey background');
+  });
+});

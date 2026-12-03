@@ -1,0 +1,194 @@
+import { z } from 'zod';
+
+export const PipelineStageEnum = z.enum([
+  'TOPIC',      // Étape 1 : Sujet / veille virale
+  'SCRIPT',     // Étape 2 : Scénario & découpage
+  'CHARACTERS', // Étape 3 : Proposition & sélection personnage
+  'SCENES',     // Étape 4 : Images & prévisualisation des scènes avant vidéo
+  'VIDEOS',     // Étape 5 : Animation vidéo (IA / Ken Burns)
+  'EXPORT',     // Étape 6 : Voix off, montage MP4 & miniature virale
+]);
+
+export type PipelineStage = z.infer<typeof PipelineStageEnum>;
+
+export const STAGE_ORDER: PipelineStage[] = [
+  'TOPIC',
+  'SCRIPT',
+  'CHARACTERS',
+  'SCENES',
+  'VIDEOS',
+  'EXPORT',
+];
+
+export const STAGE_LABELS: Record<PipelineStage, { number: number; title: string; shortTitle: string }> = {
+  TOPIC: { number: 1, title: 'Sujet & Veille', shortTitle: 'Sujet' },
+  SCRIPT: { number: 2, title: 'Scénario & Découpage', shortTitle: 'Scénario' },
+  CHARACTERS: { number: 3, title: 'Personnages', shortTitle: 'Personnages' },
+  SCENES: { number: 4, title: 'Images & Prévisualisation', shortTitle: 'Scènes' },
+  VIDEOS: { number: 5, title: 'Animation Vidéo', shortTitle: 'Vidéos' },
+  EXPORT: { number: 6, title: 'Montage & Miniature', shortTitle: 'Export' },
+};
+
+export const ProjectFormatEnum = z.enum(['FACELESS_NARRATION', 'ANIMATED_SHORT']);
+export type ProjectFormat = z.infer<typeof ProjectFormatEnum>;
+
+export const ProjectAudioModeEnum = z.enum(['SINGLE_TTS', 'MULTI_VOICE_TTS', 'NATIVE_VIDEO']);
+export type ProjectAudioMode = z.infer<typeof ProjectAudioModeEnum>;
+
+export const DialogueLineSchema = z.object({
+  speaker: z.string().min(1),
+  line_fr: z.string().min(1),
+  emotion: z.string().optional().default('expressive'),
+});
+
+export type DialogueLine = z.infer<typeof DialogueLineSchema>;
+
+export const NarrativeBeatEnum = z.enum([
+  'HOOK',
+  'OPEN_LOOP',
+  'TENSION',
+  'REHOOK_TWIST',
+  'CLIMAX',
+  'CLIFFHANGER',
+  'OUTRO',
+]);
+
+export type NarrativeBeat = z.infer<typeof NarrativeBeatEnum>;
+
+function normalizeBeat(val: unknown): NarrativeBeat {
+  if (typeof val !== 'string') return 'TENSION';
+  const upper = val.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (NarrativeBeatEnum.safeParse(upper).success) return upper as NarrativeBeat;
+  if (upper.includes('HOOK') && upper.includes('RE')) return 'REHOOK_TWIST';
+  if (upper.includes('TWIST') || upper.includes('TURN')) return 'REHOOK_TWIST';
+  if (upper.includes('HOOK') || upper.includes('INTRO')) return 'HOOK';
+  if (upper.includes('OPEN') || upper.includes('LOOP') || upper.includes('SETUP')) return 'OPEN_LOOP';
+  if (upper.includes('CLIMAX') || upper.includes('PEAK')) return 'CLIMAX';
+  if (upper.includes('CLIFF') || upper.includes('SUSPENSE_END')) return 'CLIFFHANGER';
+  if (upper.includes('OUTRO') || upper.includes('END') || upper.includes('CTA') || upper.includes('CHUTE')) {
+    return 'OUTRO';
+  }
+  return 'TENSION';
+}
+
+export const ResilientNarrativeBeatSchema = z.preprocess(normalizeBeat, NarrativeBeatEnum);
+
+export const VisualBibleSchema = z.object({
+  art_style: z.string().min(3),
+  color_palette: z.string().min(3),
+  lighting: z.string().min(3),
+  character_sheet: z.string().min(3),
+  environment_rules: z.string().min(3),
+});
+
+export type VisualBible = z.infer<typeof VisualBibleSchema>;
+
+export const CharacterProposalSchema = z.object({
+  name: z.string().min(1),
+  role: z.string().optional().default('Personnage'),
+  archetype: z.string().optional().default('Expressif'),
+  visual_description_en: z.string().min(5),
+  portrait_prompt_en: z.string().min(5),
+  consistency_tokens_en: z.string().min(3),
+  voice_id: z.string().optional().default('fr-FR-HenriNeural'),
+  is_primary: z.boolean().optional().default(false),
+});
+
+export type CharacterProposal = z.infer<typeof CharacterProposalSchema>;
+
+export const SceneDraftSchema = z.object({
+  index: z.coerce.number().int().min(1),
+  beat: ResilientNarrativeBeatSchema.default('TENSION'),
+  narration_fr: z.string().optional().default(''),
+  estimated_duration: z.coerce.number().min(0.5).max(15).default(4.5),
+  image_prompt_en: z.string().min(5),
+  motion_prompt_en: z.string().optional().default('Subtle cinematic camera motion'),
+  characters_in_scene: z.array(z.string()).optional().default([]),
+  dialogues: z.array(DialogueLineSchema).optional().default([]),
+  sfx_en: z.string().optional().default(''),
+  continue_from_previous: z.boolean().optional().default(false),
+});
+
+export type SceneDraft = z.infer<typeof SceneDraftSchema>;
+
+export const StructuredStoryboardSchema = z.object({
+  title_fr: z.string().min(2),
+  full_voiceover_fr: z.string().optional().default(''),
+  word_count: z.coerce.number().int().min(0).optional().default(0),
+  visual_bible_en: VisualBibleSchema,
+  signature_prop_en: z.string().optional().default(''),
+  ending_cta_fr: z.string().optional().default(''),
+  cast_plan: z.array(CharacterProposalSchema).optional().default([]),
+  scenes: z.array(SceneDraftSchema).min(4).max(30),
+});
+
+export type StructuredStoryboard = z.infer<typeof StructuredStoryboardSchema>;
+
+export const ResearchSourceModeEnum = z.enum(['tiktok', 'all', 'x_only', 'web_only']);
+export type ResearchSourceMode = z.infer<typeof ResearchSourceModeEnum>;
+
+export const ResearchResultSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().min(3),
+  platform: z.string().optional().default('TikTok'),
+  viral_angle_fr: z.string().min(5),
+  viral_signal: z.string().optional().default(''),
+  summary_fr: z.string().min(10),
+  original_language: z.string().default('en'),
+  source_name: z.string().default('TikTok / Web'),
+  source_url: z.string().optional().default(''),
+  hashtags: z.array(z.string()).optional().default([]),
+  hook_idea_fr: z.string().min(5),
+  retention_score: z.number().min(1).max(10).default(8),
+});
+
+export type ResearchResult = z.infer<typeof ResearchResultSchema>;
+
+export const ResearchResponseSchema = z.object({
+  results: z.array(ResearchResultSchema).min(1).max(15),
+});
+
+export const CharacterProposalsResponseSchema = z.object({
+  proposals: z.array(CharacterProposalSchema).min(1).max(6),
+});
+
+export const ThumbnailConceptSchema = z.object({
+  concept_name: z.string().min(2),
+  hook_text_fr: z.string().min(2).max(50),
+  visual_prompt_en: z.string().min(15),
+  composition_notes: z.string().default(''),
+});
+
+export type ThumbnailConcept = z.infer<typeof ThumbnailConceptSchema>;
+
+export const ThumbnailConceptsResponseSchema = z.object({
+  concepts: z.array(ThumbnailConceptSchema).min(1).max(5),
+});
+
+export const WordTimestampSchema = z.object({
+  word: z.string(),
+  startMs: z.number().nonnegative(),
+  endMs: z.number().nonnegative(),
+});
+
+export type WordTimestamp = z.infer<typeof WordTimestampSchema>;
+
+export function countFrenchWords(text: string): number {
+  const cleaned = text
+    .replace(/[’']/g, ' ')
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+    .trim();
+  if (!cleaned) return 0;
+  return cleaned.split(/\s+/).filter(Boolean).length;
+}
+
+export function estimateSpeechSeconds(wordCount: number, wordsPerSecond = 2.55): number {
+  return Math.round((wordCount / wordsPerSecond) * 10) / 10;
+}
+
+export function isStageUnlocked(target: PipelineStage, validatedStages: string[]): boolean {
+  const idx = STAGE_ORDER.indexOf(target);
+  if (idx <= 0) return true;
+  const previous = STAGE_ORDER[idx - 1];
+  return validatedStages.includes(previous);
+}

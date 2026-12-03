@@ -1,0 +1,475 @@
+import { execFile } from 'child_process';
+import { existsSync, statSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { promisify } from 'util';
+import {
+  IRenderProvider,
+  ProviderResult,
+  RenderedVideoAsset,
+  RenderRequest,
+  Scene1ThumbnailRequest,
+  ThumbnailOverlayRequest,
+  WordTimestamp,
+} from '@virale/shared';
+import { probeMediaDurationMs } from '../tts/edge-tts.provider';
+import { buildTikTokAssSubtitles, EndingCtaBanner } from './ass-subtitle.builder';
+
+const execFileAsync = promisify(execFile);
+
+async function hasAudioStream(filePath: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync('ffprobe', [
+      '-v',
+      'error',
+      '-select_streams',
+      'a',
+      '-show_entries',
+      'stream=codec_type',
+      '-of',
+      'csv=p=0',
+      filePath,
+    ]);
+    return stdout.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function interpolateWordsAcrossClip(text: string, clipDurationMs: number): WordTimestamp[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const leadPad = Math.min(250, Math.round(clipDurationMs * 0.06));
+  const tailPad = Math.min(250, Math.round(clipDurationMs * 0.06));
+  const activeSpan = Math.max(400, clipDurationMs - leadPad - tailPad);
+  const weights = words.map((w) => Math.max(w.replace(/[^\p{L}\p{N}]/gu, '').length, 2));
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  let cursor = leadPad;
+  return words.map((word, idx) => {
+    const seg = (activeSpan * weights[idx]) / totalWeight;
+    const item = {
+      word,
+      startMs: Math.round(cursor),
+      endMs: Math.round(cursor + seg),
+    };
+    cursor += seg;
+    return item;
+  });
+}
+
+function wrapOverlayText(text: string, maxCharsPerLine = 16): string {
+  const words = text.trim().toUpperCase().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if ((current + ' ' + word).length <= maxCharsPerLine) {
+      current += ' ' + word;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.slice(0, 3).join('\n');
+}
+
+function escapeDrawtext(text: string): string {
+  return text
+    .replace(/\\/g, '\\\\')
+    .replace(/:/g, '\\:')
+    .replace(/'/g, '\u2019')
+    .replace(/%/g, '\\%');
+}
+
+function findBoldFont(): string | null {
+  const candidates = [
+    '/usr/share/fonts/truetype/anton/Anton-Regular.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+    'C:/Windows/Fonts/impact.ttf',
+    'C:/Windows/Fonts/arialbd.ttf',
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+export class FfmpegRenderProvider implements IRenderProvider {
+  readonly name = 'ffmpeg-local';
+
+  async renderTimeline(req: RenderRequest): Promise<ProviderResult<RenderedVideoAsset>> {
+    const startedAt = Date.now();
+    if (req.scenes.length === 0) {
+      throw new Error('Aucune scène fournie pour le montage final.');
+    }
+
+    const workDir = req.workDir;
+    const normalizedClips: string[] = [];
+    const normalizedAudios: string[] = [];
+    const globalWords: WordTimestamp[] = [];
+    let cumulativeMs = 0;
+    let lastSceneStartMs = 0;
+
+    // 1. Normalize each scene clip + audio (supports both TTS sync and Native Lip-Sync Video Audio!)
+    for (let idx = 0; idx < req.scenes.length; idx++) {
+      const scene = req.scenes[idx];
+      const clipDurationMs = await probeMediaDurationMs(scene.videoPath);
+      const clipHasNativeAudio = scene.useNativeAudio ? await hasAudioStream(scene.videoPath) : false;
+
+      const normClip = join(workDir, `norm_scene_${scene.order}.mp4`);
+      const normAudio = join(workDir, `norm_audio_${scene.order}.wav`);
+
+      let sceneDurationMs: number;
+      let sceneWords: WordTimestamp[] = scene.words || [];
+
+      if (clipHasNativeAudio) {
+        // NATIVE_VIDEO mode: keep exact clip speed (1.0x) so lip-sync stays 100% locked!
+        sceneDurationMs = clipDurationMs;
+        const targetSec = Math.max(0.5, sceneDurationMs / 1000);
+
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            '-i',
+            scene.videoPath,
+            '-t',
+            targetSec.toFixed(3),
+            '-an',
+            '-vf',
+            'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p',
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '19',
+            '-pix_fmt',
+            'yuv420p',
+            normClip,
+          ],
+          { timeout: 180_000 },
+        );
+
+        // Extract and normalize the native lip-synced audio track
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            '-i',
+            scene.videoPath,
+            '-vn',
+            '-ar',
+            '48000',
+            '-ac',
+            '2',
+            '-t',
+            targetSec.toFixed(3),
+            normAudio,
+          ],
+          { timeout: 60_000 },
+        );
+
+        // Align dialogue text proportionally across the spoken native clip duration
+        const spokenText =
+          scene.dialogues && scene.dialogues.length > 0
+            ? scene.dialogues.map((d) => d.line_fr.trim()).filter(Boolean).join(' ')
+            : scene.narrationText || '';
+        if (spokenText.trim()) {
+          sceneWords = interpolateWordsAcrossClip(spokenText, sceneDurationMs);
+        }
+      } else {
+        // TTS mode (SINGLE_TTS or MULTI_VOICE_TTS or fallback if clip has no native audio)
+        if (!scene.audioPath || !scene.audioDurationMs) {
+          throw new Error(`Scène ${scene.order}: piste audio TTS manquante.`);
+        }
+        sceneDurationMs = scene.audioDurationMs;
+        const targetSec = Math.max(0.5, sceneDurationMs / 1000);
+        const clipSec = Math.max(0.5, clipDurationMs / 1000);
+        const ratio = targetSec / clipSec;
+
+        let vf: string;
+        const inputArgs: string[] = [];
+        if (ratio >= 0.75 && ratio <= 1.35) {
+          vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setpts=${ratio.toFixed(4)}*PTS,fps=30,format=yuv420p`;
+          inputArgs.push('-i', scene.videoPath);
+        } else if (clipSec < targetSec) {
+          inputArgs.push('-stream_loop', '-1', '-i', scene.videoPath);
+          vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p`;
+        } else {
+          inputArgs.push('-i', scene.videoPath);
+          vf = `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p`;
+        }
+
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            ...inputArgs,
+            '-t',
+            targetSec.toFixed(3),
+            '-an',
+            '-vf',
+            vf,
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '19',
+            '-pix_fmt',
+            'yuv420p',
+            normClip,
+          ],
+          { timeout: 180_000 },
+        );
+
+        await execFileAsync(
+          'ffmpeg',
+          [
+            '-y',
+            '-i',
+            scene.audioPath,
+            '-ar',
+            '48000',
+            '-ac',
+            '2',
+            '-t',
+            targetSec.toFixed(3),
+            normAudio,
+          ],
+          { timeout: 60_000 },
+        );
+      }
+
+      normalizedClips.push(normClip);
+      normalizedAudios.push(normAudio);
+
+      if (idx === req.scenes.length - 1) {
+        lastSceneStartMs = cumulativeMs;
+      }
+
+      for (const w of sceneWords) {
+        globalWords.push({
+          word: w.word,
+          startMs: cumulativeMs + w.startMs,
+          endMs: cumulativeMs + w.endMs,
+        });
+      }
+      cumulativeMs += sceneDurationMs;
+    }
+
+    // 2. Concatenate normalized clips & normalized voiceover/dialogue audio
+    const videoListPath = join(workDir, 'videos.txt');
+    const audioListPath = join(workDir, 'audios.txt');
+    writeFileSync(
+      videoListPath,
+      normalizedClips.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'),
+    );
+    writeFileSync(
+      audioListPath,
+      normalizedAudios.map((p) => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'),
+    );
+
+    const concatVideo = join(workDir, 'concat_video.mp4');
+    const concatVoice = join(workDir, 'concat_voice.wav');
+
+    await execFileAsync(
+      'ffmpeg',
+      ['-y', '-f', 'concat', '-safe', '0', '-i', videoListPath, '-c', 'copy', concatVideo],
+      { timeout: 120_000 },
+    );
+
+    await execFileAsync(
+      'ffmpeg',
+      ['-y', '-f', 'concat', '-safe', '0', '-i', audioListPath, '-c', 'copy', concatVoice],
+      { timeout: 120_000 },
+    );
+
+    // 3. Build ASS subtitles + optional Top CTA banner on final scene
+    const endingCta: EndingCtaBanner | undefined = req.endingCtaText?.trim()
+      ? {
+          text: req.endingCtaText.trim(),
+          startMs: lastSceneStartMs,
+          endMs: cumulativeMs,
+        }
+      : undefined;
+
+    const assContent = buildTikTokAssSubtitles(globalWords, req.subtitleStyle, endingCta);
+    writeFileSync(join(workDir, 'subtitles.ass'), assContent, 'utf8');
+
+    // 4. Prepare background music (uploaded track OR subtle generated ambient pad)
+    const totalSec = Math.max(1, cumulativeMs / 1000);
+    let musicInput = req.musicPath;
+    if (!musicInput || !existsSync(musicInput)) {
+      const synthMusic = join(workDir, 'ambient_pad.wav');
+      await execFileAsync(
+        'ffmpeg',
+        [
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          `anoisesrc=color=pink:amplitude=0.04:d=${totalSec.toFixed(2)},lowpass=f=320`,
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
+          synthMusic,
+        ],
+        { timeout: 60_000 },
+      );
+      musicInput = synthMusic;
+    }
+
+    // 5. Final mix: burn ASS subtitles + duck music at musicVolumeDb under voice/dialogue
+    const musicDb = req.musicVolumeDb ?? -18;
+    const fadeOutStart = Math.max(0, totalSec - 1.5).toFixed(2);
+    const filterComplex = [
+      `[0:v]ass=subtitles.ass,format=yuv420p[vout]`,
+      `[1:a]aresample=48000,volume=1.05[voice]`,
+      `[2:a]aresample=48000,volume=${musicDb}dB,afade=t=out:st=${fadeOutStart}:d=1.5[bgm]`,
+      `[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]`,
+    ].join(';');
+
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-loglevel',
+        'warning',
+        '-i',
+        concatVideo,
+        '-i',
+        concatVoice,
+        '-stream_loop',
+        '-1',
+        '-i',
+        musicInput,
+        '-filter_complex',
+        filterComplex,
+        '-map',
+        '[vout]',
+        '-map',
+        '[aout]',
+        '-c:v',
+        'libx264',
+        '-profile:v',
+        'high',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '21',
+        '-r',
+        '30',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-movflags',
+        '+faststart',
+        '-shortest',
+        req.outputPath,
+      ],
+      { cwd: workDir, timeout: 900_000, maxBuffer: 20 * 1024 * 1024 },
+    );
+
+    const finalDurationMs = await probeMediaDurationMs(req.outputPath);
+    const size = statSync(req.outputPath).size;
+
+    return {
+      data: {
+        outputPath: req.outputPath,
+        durationMs: finalDurationMs,
+        fileSizeBytes: size,
+        width: 1080,
+        height: 1920,
+      },
+      usage: {
+        provider: this.name,
+        model: 'tiktok-1080p',
+        videoSeconds: Math.round(finalDurationMs / 1000),
+        costUsd: 0,
+        durationMs: Date.now() - startedAt,
+      },
+    };
+  }
+
+  async renderThumbnailOverlay(req: ThumbnailOverlayRequest): Promise<void> {
+    const wrapped = wrapOverlayText(req.hookText);
+    const escaped = escapeDrawtext(wrapped);
+    const fontPath = findBoldFont();
+    const fontOpt = fontPath
+      ? `fontfile='${fontPath.replace(/\\/g, '/').replace(/:/g, '\\:')}':`
+      : '';
+    const accent = req.accentColor || '0xFFE600';
+
+    const vf = [
+      'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920',
+      'drawbox=x=0:y=0:w=1080:h=520:color=black@0.42:t=fill',
+      `drawtext=${fontOpt}text='${escaped}':fontcolor=${accent}:fontsize=96:borderw=10:bordercolor=black:shadowcolor=black@0.85:shadowx=5:shadowy=5:x=(w-text_w)/2:y=150:line_spacing=18`,
+    ].join(',');
+
+    await execFileAsync(
+      'ffmpeg',
+      ['-y', '-i', req.inputImagePath, '-vf', vf, '-frames:v', '1', req.outputImagePath],
+      { timeout: 60_000 },
+    );
+  }
+
+  /**
+   * Pro viral thumbnail recipe from Scene 1:
+   * - 1080x1920 blurred background
+   * - Sharp 3:4 (1080x1440) Scene 1 centered at y=240
+   * - Bold Anton yellow/white title with black outline placed over bodies (y=1180, never covering faces)
+   * - Optional bottom badge ("PARTIE 1") at y=1735
+   */
+  async renderScene1Thumbnail(req: Scene1ThumbnailRequest): Promise<void> {
+    const wrappedTitle = wrapOverlayText(req.titleText, 15);
+    const escapedTitle = escapeDrawtext(wrappedTitle);
+    const fontPath = findBoldFont();
+    const fontOpt = fontPath
+      ? `fontfile='${fontPath.replace(/\\/g, '/').replace(/:/g, '\\:')}':`
+      : '';
+    const accent = req.accentColor || '0xFFE600';
+
+    const overlays: string[] = [
+      `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=36,eq=brightness=-0.12[bg]`,
+      `[0:v]scale=1080:1440:force_original_aspect_ratio=increase,crop=1080:1440[fg]`,
+      `[bg][fg]overlay=0:240[comp]`,
+    ];
+
+    let currentLabel = 'comp';
+    overlays.push(
+      `[${currentLabel}]drawtext=${fontOpt}text='${escapedTitle}':fontcolor=${accent}:fontsize=102:borderw=12:bordercolor=black:shadowcolor=black@0.9:shadowx=6:shadowy=6:x=(w-text_w)/2:y=1180:line_spacing=18[titled]`,
+    );
+    currentLabel = 'titled';
+
+    if (req.partBadgeText?.trim()) {
+      const escapedBadge = escapeDrawtext(req.partBadgeText.trim().toUpperCase());
+      overlays.push(
+        `[${currentLabel}]drawtext=${fontOpt}text='${escapedBadge}':fontcolor=white:fontsize=74:borderw=10:bordercolor=black:shadowcolor=black@0.9:shadowx=5:shadowy=5:x=(w-text_w)/2:y=1735[out]`,
+      );
+      currentLabel = 'out';
+    }
+
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-i',
+        req.inputImagePath,
+        '-filter_complex',
+        overlays.join(';'),
+        '-map',
+        `[${currentLabel}]`,
+        '-frames:v',
+        '1',
+        req.outputImagePath,
+      ],
+      { timeout: 60_000 },
+    );
+  }
+}

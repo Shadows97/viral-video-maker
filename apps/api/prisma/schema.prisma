@@ -1,0 +1,187 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ProviderCredential {
+  id              String   @id @default(cuid())
+  providerName    String   @unique
+  encryptedApiKey String
+  iv              String
+  authTag         String
+  maskedKey       String
+  isActive        Boolean  @default(true)
+  defaultModels   Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model AppSetting {
+  id                         String   @id @default("default")
+  defaultRoutingConfig       Json
+  defaultSubtitleStyle       Json
+  researchSystemPrompt       String
+  scriptSystemPrompt         String
+  dialogueScriptSystemPrompt String?
+  characterSystemPrompt      String
+  thumbnailSystemPrompt      String
+  retentionDays              Int      @default(14)
+  updatedAt                  DateTime @updatedAt
+}
+
+model PipelinePreset {
+  id                   String   @id @default(cuid())
+  name                 String   @unique
+  description          String   @default("")
+  routingConfig        Json
+  systemPromptTemplate String?
+  subtitleStyle        Json
+  musicAssetId         String?
+  isDefault            Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model MusicAsset {
+  id          String   @id @default(cuid())
+  name        String
+  s3Key       String
+  durationSec Float?
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model Project {
+  id                  String            @id @default(cuid())
+  title               String
+  niche               String            @default("")
+  sourceContent       String
+  sourceUrl           String?
+  visualStyleHint     String?
+  projectFormat       String            @default("FACELESS_NARRATION")
+  audioMode           String            @default("SINGLE_TTS")
+  signaturePropEn     String?
+  endingCtaText       String?
+  status              String            @default("DRAFT")
+  currentStage        String            @default("TOPIC")
+  validatedStages     Json              @default("[\"TOPIC\"]")
+  progressPct         Int               @default(0)
+  routingOverride     Json?
+  subtitleStyle       Json?
+  musicAssetId        String?
+  visualBible         Json?
+  fullScript          String?
+  wordCount           Int               @default(0)
+  selectedCharacterId    String?
+  skipCharacter          Boolean           @default(false)
+  characterSheetMode     String            @default("INDIVIDUAL_PORTRAITS")
+  characterSheetPrompt   String?
+  characterSheetImageKey String?
+  characterSheetStatus   String            @default("PENDING")
+  closedLoopEnding       Boolean           @default(false)
+  selectedThumbnailId    String?
+  finalVideoKey       String?
+  finalDurationMs     Int?
+  estimatedCostUsd    Float             @default(0)
+  errorMessage        String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  characters          CharacterOption[]
+  scenes              Scene[]
+  thumbnails          ThumbnailOption[]
+  jobLogs             JobLog[]
+}
+
+model CharacterOption {
+  id                  String   @id @default(cuid())
+  projectId           String
+  project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name                String
+  role                String
+  archetype           String
+  visualDescriptionEn String
+  portraitPromptEn    String
+  consistencyTokensEn String
+  voiceId             String?
+  isPrimary           Boolean  @default(false)
+  imageKey            String?
+  isSelected          Boolean  @default(false)
+  status              String   @default("PENDING")
+  errorLog            String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([projectId])
+}
+
+model Scene {
+  id                   String   @id @default(cuid())
+  projectId            String
+  project              Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  order                Int
+  beat                 String   @default("TENSION")
+  narrationText        String
+  estimatedDurationSec Float    @default(3.5)
+  imagePrompt          String
+  motionPrompt         String
+  charactersInScene    Json?
+  dialogues            Json?
+  sfxEn                String?
+  continueFromPrevious Boolean  @default(false)
+  imageKey             String?
+  videoKey             String?
+  videoMode            String   @default("AI")
+  audioKey             String?
+  audioDurationMs      Int?
+  wordTimestamps       Json?
+  status               String   @default("PENDING")
+  errorLog             String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@unique([projectId, order])
+  @@index([projectId])
+}
+
+model ThumbnailOption {
+  id               String   @id @default(cuid())
+  projectId        String
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  conceptName      String
+  hookTextFr       String
+  visualPromptEn   String
+  compositionNotes String   @default("")
+  showTextOverlay  Boolean  @default(true)
+  rawImageKey      String?
+  finalImageKey    String?
+  isSelected       Boolean  @default(false)
+  status           String   @default("PENDING")
+  errorLog         String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([projectId])
+}
+
+model JobLog {
+  id            String   @id @default(cuid())
+  projectId     String
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sceneId       String?
+  stage         String
+  providerUsed  String
+  modelUsed     String
+  tokensOrUnits Json?
+  costUsd       Float    @default(0)
+  durationMs    Int      @default(0)
+  status        String   @default("SUCCESS")
+  errorMessage  String?
+  createdAt     DateTime @default(now())
+
+  @@index([projectId])
+}
