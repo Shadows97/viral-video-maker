@@ -10,7 +10,7 @@ import type {
   WordTimestamp,
 } from '../schemas/storyboard.schema';
 import type { SubtitleStyle } from '../schemas/routing.schema';
-import type { CharacterSheetMode } from '../constants/character-templates';
+import type { CharacterSheetMode, CharacterStyleId } from '../constants/character-templates';
 
 export type ProviderCapability = 'research' | 'script' | 'image' | 'video' | 'tts' | 'render';
 
@@ -63,6 +63,8 @@ export interface CharacterProposalRequest {
   fullScript: string;
   visualBible: VisualBible;
   projectFormat?: ProjectFormat;
+  characterStyleId?: CharacterStyleId;
+  customStylePrompt?: string;
   expectedCharacterNames?: string[];
   signaturePropEn?: string;
   count?: number;
@@ -74,6 +76,9 @@ export interface CharacterSheetPromptRequest {
   fullScript: string;
   visualBible: VisualBible;
   mode: CharacterSheetMode;
+  characterStyleId?: CharacterStyleId;
+  customStylePrompt?: string;
+  scenicBackdrop?: boolean;
   expectedCharacterNames?: string[];
   signaturePropEn?: string;
 }

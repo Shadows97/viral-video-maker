@@ -1,86 +1,228 @@
 import { z } from 'zod';
 
 export const CharacterSheetModeEnum = z.enum([
+  'UNIFIED_SHEET',
+  'INDIVIDUAL_PORTRAITS',
+  // Legacy aliases kept for backwards compatibility with existing DB rows
   'SHEET_FRUITS_3D',
   'SHEET_PIXAR_3D',
   'CUSTOM_SHEET',
-  'INDIVIDUAL_PORTRAITS',
 ]);
 
 export type CharacterSheetMode = z.infer<typeof CharacterSheetModeEnum>;
 
-export const FRUITS_DRAMA_EXAMPLE_PROMPT = `Create an image: a character reference sheet, vertical 9:16, plain light grey background, Pixar-style 3D, cute but expressive, full-body front view, 5 characters in two rows with equal proportions, no text. (1) Framboise: a young woman raspberry fruit character, red bumpy raspberry skin, white knitted bonnet with a pompom, midnight-blue winter coat, fur-lined boots, big determined eyes. (2) Piment: a polite red chili pepper man, slightly steaming, tight black suit with a bow tie, small orange glow around his hands, shy smile. (3) Cedric: a smug coconut man, brown hairy coconut head, white tuxedo, smirk. (4) Perle: a bride pear made of translucent ice crystal, pale green-blue, crystal wedding dress and tiara, kind eyes. (5) Maitre Glacon: a stiff butler made of clear ice cubes, silver livery, white gloves, stern face. Same characters must be reusable, clear distinct silhouettes, ice palace colour palette (glacier blue and white) with a warm orange accent only on Piment.`;
+export const CharacterStyleIdEnum = z.enum([
+  'FRUITS_STEAMPUNK_SKY',
+  'FRUITS_GATSBY_1920',
+  'FRUITS_DARK_FANTASY',
+  'FRUITS_ATLANTIS_OCEAN',
+  'FRUITS_ICE_KINGDOM',
+  'FRUITS_PIXAR_CUTE',
+  'PIXAR_HUMANS_3D',
+  'CINEMATIC_REALISM',
+  'ANIME_CINEMATIC',
+  'CUSTOM_STYLE',
+]);
 
-export interface CharacterSheetTemplateMeta {
-  id: CharacterSheetMode;
-  title: string;
+export type CharacterStyleId = z.infer<typeof CharacterStyleIdEnum>;
+
+export interface CharacterStylePreset {
+  id: CharacterStyleId;
+  name: string;
+  category: 'Fruits & Objets 3D' | 'Styles Classiques' | 'Libre';
   badge: string;
   description: string;
+  previewImage?: string;
+  accentGradient: string;
+  artDirectionEn: string;
   rules: string[];
-  reusablePattern: string;
-  examplePrompt?: string;
+  sheetBackgroundEn: string;
 }
 
-export const CHARACTER_SHEET_TEMPLATES: Record<CharacterSheetMode, CharacterSheetTemplateMeta> = {
-  SHEET_FRUITS_3D: {
-    id: 'SHEET_FRUITS_3D',
-    title: 'Planche 3D Fruits / Objets',
-    badge: 'Recommandé Viral',
+export const CHARACTER_STYLE_PRESETS: CharacterStylePreset[] = [
+  {
+    id: 'FRUITS_STEAMPUNK_SKY',
+    name: 'Fruits Steampunk & Îles Célestes',
+    category: 'Fruits & Objets 3D',
+    badge: 'Aventure 3D',
     description:
-      '1 seule planche 9:16 ultra-cohérente (style Les Fruits du Drame / Livraison) sur fond gris clair uni, 3 à 5 personnages en pied.',
+      'Personnages fruits hyper-détaillés (pamplemousse aviatrice, kiwi mécano, pirate avocat, sage agrume) en tenues cuir steampunk sous un ciel doré.',
+    previewImage: '/styles/fruits-steampunk.jpg',
+    accentGradient: 'from-amber-500/30 to-rose-600/30',
+    artDirectionEn:
+      'Ultra-detailed 3D animated fantasy cinema style (DreamWorks/Pixar realism), anthropomorphic fruit characters with hyper-realistic organic fruit-textured skin, expressive humanized faces (eyes, eyebrows, nose, mouth), intricate steampunk leather explorer/aviator/pirate outfits with brass goggles, embroidered botanical cloaks and belts, warm golden sunset sky lighting, crisp textures, no text.',
     rules: [
-      '3 à 5 personnages maximum par planche, silhouette et accessoire distinctifs chacun.',
-      'Visage expressif obligatoire (yeux, sourcils, nez, bouche), peau texturée comme le fruit/objet ; jamais de peau humaine, jamais chauve.',
-      'Une seule couleur d’accent chaude réservée au personnage déclencheur / source de tension.',
-      'Fond gris clair uni, full-body front view, proportions égales, aucun texte sur l’image.',
-      'Noms sans accents (ASCII) dans le prompt anglais pour éviter tout artefact de rendu.',
+      'Peau organique texturée comme le fruit (ex. peau de kiwi poilue, agrume brillant, avocat bosselé, pêche veloutée) avec visage expressif obligatoire.',
+      'Costumes steampunk / aventuriers détaillés (cuir usé, lunettes en laiton, capes brodées de feuilles, outils).',
+      'Silhouettes très variées (tailles, accessoires signatures) et noms ASCII sans accents.',
     ],
-    reusablePattern:
-      'Create an image: a character reference sheet, vertical 9:16, plain light grey background, Pixar-style 3D, cute but expressive, full-body front view, [N] characters in [one/two] rows with equal proportions, no text. (1) [Name]: [adjective + fruit/object character], [fruit skin color & texture], [distinctive accessory], [outfit], [eye expression]. (2) [Name]: ... Same characters must be reusable, clear distinct silhouettes, [setting] colour palette ([2 dominant colours]) with a warm [accent colour] accent only on [key character].',
-    examplePrompt: FRUITS_DRAMA_EXAMPLE_PROMPT,
+    sheetBackgroundEn: 'plain light grey studio background (or warm sky-island backdrop if scenic lineup)',
   },
-  SHEET_PIXAR_3D: {
-    id: 'SHEET_PIXAR_3D',
-    title: 'Planche 3D Pixar Classique',
-    badge: '1 image · $0.04',
+  {
+    id: 'FRUITS_GATSBY_1920',
+    name: 'Fruits Années Folles / Cabaret 1920',
+    category: 'Fruits & Objets 3D',
+    badge: 'Glamour 3D',
     description:
-      '1 seule planche 9:16 sur fond gris clair uni pour 3 à 5 personnages humains ou fantastiques en style animation 3D Pixar.',
+      'Personnages fruits élégants en style Gatsby / cabaret parisien (robes pailletées, smokings, costumes rayés, plumes, velours rouge et lustres dorés).',
+    previewImage: '/styles/fruits-gatsby.jpg',
+    accentGradient: 'from-yellow-500/30 to-red-700/30',
+    artDirectionEn:
+      'Lavish 3D Pixar/Illumination animated cinema style, glamorous anthropomorphic fruit characters with glossy textured fruit skin (cherry, pear, green apple, orange, strawberry) and charismatic expressive faces, dressed in 1920s Art Deco Gatsby haute couture (beaded gold flapper dresses, feather headbands, tailored tuxedos, pinstripe mobster suits, red velvet bellhop uniforms), opulent warm chandelier lighting, rich gold and crimson palette, no text.',
     rules: [
-      '3 à 5 personnages maximum en pied (full-body front view) à proportions cohérentes.',
-      'Tenues signatures très reconnaissables (couleurs, coiffures, accessoires uniques).',
-      '1 couleur d’accent chaude réservée au personnage clé ou à l’objet fil rouge.',
-      'Fond gris clair uni, aucun texte ni label sur la planche.',
+      'Peau et tête clairement identifiables au fruit (cerise brillante, poire, pomme verte, orange texturée, fraise à pépins) avec tige/feuille signature.',
+      'Tenues Années Folles ultra-chic : paillettes dorées, smoking, chapeau/plumes, costume rayé.',
+      'Éclairage chaud de gala / cabaret, expressions charismatiques et dramatiques, aucun texte.',
     ],
-    reusablePattern:
-      'Create an image: a character reference sheet, vertical 9:16, plain light grey background, Pixar-style 3D animated movie quality, expressive faces, full-body front view, [N] characters in [one/two] rows with equal proportions, no text. (1) [Name]: [age & silhouette], [distinctive hair & face], [signature outfit & accessory], [expression]. (2) [Name]: ... Same characters must be reusable, clear distinct silhouettes, [universe] colour palette ([2 dominant colours]) with a warm [accent colour] accent only on [key character].',
+    sheetBackgroundEn: 'plain light grey studio background',
   },
-  CUSTOM_SHEET: {
-    id: 'CUSTOM_SHEET',
-    title: 'Prompt Personnalisé (Libre)',
-    badge: '100 % Libre',
+  {
+    id: 'FRUITS_DARK_FANTASY',
+    name: 'Fruits Dark Fantasy Médiévale',
+    category: 'Fruits & Objets 3D',
+    badge: 'Épique Sombre',
     description:
-      'Écrivez ou collez directement votre propre prompt de planche personnages (ou partez d’un exemple et ajustez-le à votre guise).',
+      'Héros fruits en armures médiévales gravées, capes gothiques et bâtons magiques (guerrier grenade, elfe myrtille, colosse durian, mage figue).',
+    previewImage: '/styles/fruits-dark-fantasy.jpg',
+    accentGradient: 'from-purple-700/35 to-amber-700/30',
+    artDirectionEn:
+      'Hyper-detailed dark fantasy 3D CGI cinematic style, epic anthropomorphic fruit warriors, archers, mages and squires with realistic organic fruit-textured skin (pomegranate seeds, spiky durian armor-skin, deep blueberry elf skin, wrinkled purple fig sage), ornate weathered steel medieval armor, embroidered velvet cloaks, botanical staffs and weapons, moody warm candlelight chiaroscuro, dramatic serious expressions, no text.',
     rules: [
-      'Précisez vertical 9:16, plain light grey background, full-body front view, no text.',
-      'Numérotez vos personnages (1) Name: ... (2) Name: ... sans accents dans les noms.',
-      'Toutes les scènes de l’étape 4 réutiliseront cette planche unique comme référence <IMAGE_0>.',
+      'Textures de fruits intégrées de façon épique (armure à épines de durian, peau rubis grenade, teint myrtille, capuche figue).',
+      'Armures médiévales gravées, capes brodées, accessoires de quête (épée, arc, bâton magique).',
+      'Contraste dramatique à la bougie, silhouettes imposantes et distinctes, aucun texte.',
     ],
-    reusablePattern: '',
-    examplePrompt: FRUITS_DRAMA_EXAMPLE_PROMPT,
+    sheetBackgroundEn: 'plain light grey studio background',
   },
-  INDIVIDUAL_PORTRAITS: {
-    id: 'INDIVIDUAL_PORTRAITS',
-    title: 'Portraits Individuels',
-    badge: 'Classique',
+  {
+    id: 'FRUITS_ATLANTIS_OCEAN',
+    name: 'Fruits Royaume Sous-Marin / Atlantis',
+    category: 'Fruits & Objets 3D',
+    badge: 'Aquatique 3D',
     description:
-      'Génère un portrait vertical 9:16 séparé par personnage (utile pour tester 3 variantes d’un seul héros en mode Faceless).',
+      'Créatures fruits royales bioluminescentes (mangoustan nacré, corail/litchi, pitaya rose, carambole, ramboutan) en armures de nacre et perles.',
+    previewImage: '/styles/fruits-atlantis.jpg',
+    accentGradient: 'from-cyan-500/30 to-fuchsia-600/30',
+    artDirectionEn:
+      'Luminous 3D fantasy cinema style, regal underwater anthropomorphic fruit characters (mangosteen queen, lychee-coral knight, vibrant magenta dragonfruit siren, starfruit lord, fuzzy rambutan child) with iridescent fruit-textured skin, pearlescent seashell armor, flowing translucent silk fins and pearl jewelry, bioluminescent turquoise and magenta aquatic light rays, ultra-crisp 3D rendering, no text.',
     rules: [
-      'Génère 1 image par personnage (3 à 4 images).',
-      'Idéal pour choisir entre 3 styles différents d’un héros unique.',
+      'Peaux de fruits exotiques lumineuses (pitaya rose moucheté, carambole étoilée, mangoustan violet, ramboutan chevelu).',
+      'Armures de nacre, perles, coraux et voiles translucides irisés.',
+      'Palette turquoise bioluminescente + touches rose/or, visages expressifs nets, aucun texte.',
     ],
-    reusablePattern: '',
+    sheetBackgroundEn: 'plain light grey studio background',
   },
-};
+  {
+    id: 'FRUITS_ICE_KINGDOM',
+    name: 'Fruits Royaume de Glace & Aurores',
+    category: 'Fruits & Objets 3D',
+    badge: 'Hivernal 3D',
+    description:
+      'Noblesse fruitée hivernale (canneberge royale, garde mûre givré, impératrice cristal, prince grenade, enfant myrtille) en capes de fourrure et cristal.',
+    previewImage: '/styles/fruits-ice-kingdom.jpg',
+    accentGradient: 'from-sky-400/30 to-indigo-700/30',
+    artDirectionEn:
+      'High-budget 3D Disney/Pixar winter fantasy cinema style, royal frosted anthropomorphic fruit characters (cranberry queen, armored blackberry guard, translucent ice-crystal snow-fruit empress, pomegranate prince, cozy blueberry child in knit beanie) with frosted sparkling fruit skin, fur-trimmed velvet robes, crystalline silver armor and snowflake crowns, glacier blue and aurora emerald lighting with warm crimson/amber accents, no text.',
+    rules: [
+      'Peaux fruitées givrées ou cristallines (baies rouges givrées, mûre sombre, fruit de cristal glacé, myrtille bleue).',
+      'Manteaux brodés bordés de fourrure, armures de glace argentée, couronnes de givre, bonnets en laine.',
+      'Palette bleu glacier / blanc givré avec accent chaud ciblé sur le personnage clé, aucun texte.',
+    ],
+    sheetBackgroundEn: 'plain light grey studio background',
+  },
+  {
+    id: 'FRUITS_PIXAR_CUTE',
+    name: 'Fruits 3D Pixar Mignon (Drame / Humour)',
+    category: 'Fruits & Objets 3D',
+    badge: 'Viral Rapide',
+    description:
+      'Style Pixar 3D mignon et très expressif (façon Les Fruits du Drame / Livraison) : grands yeux, textures fruitées nettes, 1 couleur d’accent chaude.',
+    accentGradient: 'from-pink-500/30 to-orange-500/30',
+    artDirectionEn:
+      'Pixar-style 3D animation, cute but highly expressive anthropomorphic fruit and food characters, bumpy/fuzzy/glossy organic fruit skin (never human skin, never bald), big expressive eyes and eyebrows, charming everyday outfits and distinctive signature accessories, clean studio lighting with one warm accent color reserved for the key troublemaker character, sharp vibrant rendering, no text.',
+    rules: [
+      '3 à 5 personnages maximum, silhouette et accessoire distinctifs chacun.',
+      'Visage très expressif (yeux, sourcils, bouche), peau texturée fruit (jamais de peau humaine).',
+      'Une seule couleur d’accent chaude réservée au personnage déclencheur, noms ASCII sans accents.',
+    ],
+    sheetBackgroundEn: 'plain light grey background',
+  },
+  {
+    id: 'PIXAR_HUMANS_3D',
+    name: 'Animation 3D Pixar (Humains & Héros)',
+    category: 'Styles Classiques',
+    badge: 'Pixar 3D',
+    description:
+      'Personnages humains ou créatures stylisés façon film Pixar/Disney, visages chaleureux très expressifs, tenues signatures mémorables.',
+    accentGradient: 'from-violet-500/30 to-amber-500/30',
+    artDirectionEn:
+      'High-end Pixar/Disney 3D animated feature film style, endearing stylized human/creature characters with large expressive eyes, rich fabric and hair textures, memorable signature outfits and recurring props, warm cinematic three-point lighting, crisp 8K 3D render, no text.',
+    rules: [
+      'Personnages humains/créatures stylisés aux silhouettes immédiatement reconnaissables.',
+      'Tenues signatures colorées et cohérentes d’un plan à l’autre.',
+      'Éclairage chaleureux cinématographique, aucun texte.',
+    ],
+    sheetBackgroundEn: 'plain light grey studio background',
+  },
+  {
+    id: 'CINEMATIC_REALISM',
+    name: 'Cinématique Photoréaliste Sombre',
+    category: 'Styles Classiques',
+    badge: 'Thriller / Docu',
+    description:
+      'Rendu cinéma réaliste 35 mm, éclairage dramatique clair-obscur — idéal pour mystères, faits réels, histoire et récits psychologiques.',
+    accentGradient: 'from-slate-600/40 to-zinc-800/40',
+    artDirectionEn:
+      'Photorealistic 35mm cinema still, ultra-detailed realistic human characters, moody dramatic chiaroscuro lighting, rich film grain, authentic period or modern costumes, intense emotional facial expressions, shallow depth of field, no text.',
+    rules: [
+      'Rendu film réaliste cohérent, visages détaillés et tenues crédibles.',
+      'Éclairage cinématographique contrasté, aucun texte ni watermark.',
+    ],
+    sheetBackgroundEn: 'neutral dark grey studio backdrop',
+  },
+  {
+    id: 'ANIME_CINEMATIC',
+    name: 'Anime Cinématographique (Ghibli / Shinkai)',
+    category: 'Styles Classiques',
+    badge: 'Anime 2D',
+    description:
+      'Animation japonaise haut de gamme, traits fins, couleurs lumineuses, tenues détaillées et forte intensité dramatique.',
+    accentGradient: 'from-indigo-500/30 to-rose-500/30',
+    artDirectionEn:
+      'High-budget Japanese theatrical anime film art style (Makoto Shinkai / Studio Ghibli quality), finely drawn expressive anime characters with crisp linework, vibrant cel-shaded colors, glowing rim lighting, distinct hairstyles and iconic outfits, no text.',
+    rules: [
+      'Coiffures, yeux et tenues très distincts par personnage pour une reconnaissance instantanée.',
+      'Trait net, colorimétrie cinéma anime, aucun texte.',
+    ],
+    sheetBackgroundEn: 'clean light grey reference sheet background',
+  },
+  {
+    id: 'CUSTOM_STYLE',
+    name: 'Style 100 % Personnalisé (Prompt Libre)',
+    category: 'Libre',
+    badge: 'Sur mesure',
+    description:
+      'Décrivez librement votre propre univers visuel, matières, époque et règles de personnages — appliqué aussi bien en planche qu’en portraits individuels.',
+    accentGradient: 'from-emerald-500/25 to-teal-600/25',
+    artDirectionEn: '',
+    rules: [
+      'Décrivez le style graphique, les textures des personnages, les tenues et la palette de couleurs.',
+      'Votre directive personnalisée sera appliquée à la Planche Personnages ou à chaque Portrait individuel.',
+    ],
+    sheetBackgroundEn: 'plain light grey background',
+  },
+];
+
+export function getCharacterStylePreset(id?: string | null): CharacterStylePreset {
+  return (
+    CHARACTER_STYLE_PRESETS.find((p) => p.id === id) ||
+    CHARACTER_STYLE_PRESETS.find((p) => p.id === 'FRUITS_PIXAR_CUTE')!
+  );
+}
+
+export function isUnifiedSheetMode(mode?: string | null): boolean {
+  return mode !== 'INDIVIDUAL_PORTRAITS';
+}
 
 export function stripFrenchAccents(input: string): string {
   return input.normalize('NFD').replace(/[\u0300-\u036f]/g, '');

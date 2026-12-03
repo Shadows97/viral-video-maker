@@ -78,7 +78,9 @@ model Project {
   wordCount           Int               @default(0)
   selectedCharacterId    String?
   skipCharacter          Boolean           @default(false)
-  characterSheetMode     String            @default("INDIVIDUAL_PORTRAITS")
+  characterSheetMode     String            @default("UNIFIED_SHEET")
+  characterStyleId       String            @default("FRUITS_PIXAR_CUTE")
+  customStylePrompt      String?
   characterSheetPrompt   String?
   characterSheetImageKey String?
   characterSheetStatus   String            @default("PENDING")

@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import {
-  BookOpen,
+  Check,
   CheckCircle2,
   Image as ImageIcon,
   Layers,
   Loader2,
+  Palette,
   Plus,
   RefreshCw,
   Save,
@@ -17,10 +18,11 @@ import {
   Wand2,
 } from 'lucide-react';
 import {
-  CHARACTER_SHEET_TEMPLATES,
-  CharacterSheetMode,
+  CHARACTER_STYLE_PRESETS,
+  CharacterStyleId,
   FRENCH_EDGE_VOICES,
-  FRUITS_DRAMA_EXAMPLE_PROMPT,
+  getCharacterStylePreset,
+  isUnifiedSheetMode,
 } from '@virale/shared';
 import { apiFetch, CharacterOptionDto, mediaUrl, ProjectDetailDto } from '@/lib/api';
 
@@ -30,13 +32,6 @@ interface CharactersStageViewProps {
   onStageValidated: () => void;
 }
 
-const SHEET_MODES: CharacterSheetMode[] = [
-  'SHEET_FRUITS_3D',
-  'SHEET_PIXAR_3D',
-  'CUSTOM_SHEET',
-  'INDIVIDUAL_PORTRAITS',
-];
-
 export function CharactersStageView({
   project,
   onRefresh,
@@ -44,10 +39,19 @@ export function CharactersStageView({
 }: CharactersStageViewProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [mode, setMode] = useState<CharacterSheetMode>(
-    project.characterSheetMode ||
-      (project.projectFormat === 'ANIMATED_SHORT' ? 'SHEET_FRUITS_3D' : 'INDIVIDUAL_PORTRAITS'),
+
+  // Axis 1: Output format (Unified Character Sheet vs Individual Portraits)
+  const [formatMode, setFormatMode] = useState<'UNIFIED_SHEET' | 'INDIVIDUAL_PORTRAITS'>(
+    isUnifiedSheetMode(project.characterSheetMode) ? 'UNIFIED_SHEET' : 'INDIVIDUAL_PORTRAITS',
   );
+  // Axis 2: Visual Style Universe (10 styles including the 5 Fruit Worlds + Custom Style)
+  const [styleId, setStyleId] = useState<CharacterStyleId>(
+    project.characterStyleId ||
+      (project.projectFormat === 'ANIMATED_SHORT' ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM'),
+  );
+  const [customStylePrompt, setCustomStylePrompt] = useState(project.customStylePrompt || '');
+  const [scenicBackdrop, setScenicBackdrop] = useState(false);
+
   const [sheetPrompt, setSheetPrompt] = useState(project.characterSheetPrompt || '');
   const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({});
   const [showAddForm, setShowAddForm] = useState(false);
@@ -58,7 +62,6 @@ export function CharactersStageView({
     voiceId: 'fr-FR-HenriNeural',
   });
 
-  // Sync prompt from server when Grok finishes drafting it
   useEffect(() => {
     if (project.characterSheetPrompt && project.characterSheetStatus === 'DRAFT_READY') {
       setSheetPrompt(project.characterSheetPrompt);
@@ -66,9 +69,7 @@ export function CharactersStageView({
   }, [project.characterSheetPrompt, project.characterSheetStatus]);
 
   const isAnimatedShort = project.projectFormat === 'ANIMATED_SHORT';
-  const isSheetMode = mode !== 'INDIVIDUAL_PORTRAITS';
-  const templateMeta = CHARACTER_SHEET_TEMPLATES[mode];
-
+  const activeStyle = getCharacterStylePreset(styleId);
   const selectedCount = project.characters.filter((c) => c.isSelected).length;
   const isProposing =
     project.status === 'PROPOSING_CHARACTERS' ||
@@ -76,24 +77,46 @@ export function CharactersStageView({
   const isSheetDrafting = project.characterSheetStatus === 'DRAFTING';
   const isSheetGenerating = project.characterSheetStatus === 'GENERATING';
 
-  async function handleChangeMode(nextMode: CharacterSheetMode) {
-    setMode(nextMode);
-    setError(null);
+  async function persistFormatAndStyle(
+    nextFormat: 'UNIFIED_SHEET' | 'INDIVIDUAL_PORTRAITS',
+    nextStyle: CharacterStyleId,
+    nextCustom?: string,
+  ) {
     await apiFetch(`/projects/${project.id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ characterSheetMode: nextMode }),
+      body: JSON.stringify({
+        characterSheetMode: nextFormat,
+        characterStyleId: nextStyle,
+        ...(nextCustom !== undefined ? { customStylePrompt: nextCustom } : {}),
+      }),
     });
     await onRefresh();
+  }
+
+  async function handleSelectFormat(next: 'UNIFIED_SHEET' | 'INDIVIDUAL_PORTRAITS') {
+    setFormatMode(next);
+    setError(null);
+    await persistFormatAndStyle(next, styleId);
+  }
+
+  async function handleSelectStyle(next: CharacterStyleId) {
+    setStyleId(next);
+    setError(null);
+    await persistFormatAndStyle(formatMode, next);
   }
 
   async function handleDraftSheetPrompt() {
     setBusy(true);
     setError(null);
     try {
-      const targetMode = mode === 'CUSTOM_SHEET' ? 'SHEET_FRUITS_3D' : mode;
       await apiFetch(`/projects/${project.id}/character-sheet/draft-prompt`, {
         method: 'POST',
-        body: JSON.stringify({ mode: targetMode }),
+        body: JSON.stringify({
+          mode: 'UNIFIED_SHEET',
+          characterStyleId: styleId,
+          customStylePrompt: styleId === 'CUSTOM_STYLE' ? customStylePrompt : undefined,
+          scenicBackdrop,
+        }),
       });
       await onRefresh();
     } catch (e) {
@@ -109,7 +132,12 @@ export function CharactersStageView({
     try {
       await apiFetch(`/projects/${project.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ characterSheetMode: mode, characterSheetPrompt: sheetPrompt }),
+        body: JSON.stringify({
+          characterSheetMode: 'UNIFIED_SHEET',
+          characterStyleId: styleId,
+          customStylePrompt: styleId === 'CUSTOM_STYLE' ? customStylePrompt : undefined,
+          characterSheetPrompt: sheetPrompt,
+        }),
       });
       await onRefresh();
     } catch (e) {
@@ -125,7 +153,26 @@ export function CharactersStageView({
     try {
       await apiFetch(`/projects/${project.id}/character-sheet/generate`, {
         method: 'POST',
-        body: JSON.stringify({ prompt: sheetPrompt, mode }),
+        body: JSON.stringify({ prompt: sheetPrompt, mode: 'UNIFIED_SHEET' }),
+      });
+      await onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleProposeCharacters() {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiFetch(`/projects/${project.id}/propose-characters`, {
+        method: 'POST',
+        body: JSON.stringify({
+          characterStyleId: styleId,
+          customStylePrompt: styleId === 'CUSTOM_STYLE' ? customStylePrompt : undefined,
+        }),
       });
       await onRefresh();
     } catch (e) {
@@ -145,19 +192,6 @@ export function CharactersStageView({
       });
       await onRefresh();
       onStageValidated();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleProposeCharacters() {
-    setBusy(true);
-    setError(null);
-    try {
-      await apiFetch(`/projects/${project.id}/propose-characters`, { method: 'POST' });
-      await onRefresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -257,15 +291,15 @@ export function CharactersStageView({
         </div>
       )}
 
-      {/* Template / Mode Selector Bar */}
+      {/* SECTION 1: FORMAT (Planche Unifiée vs Portraits Individuels) */}
       <div className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-white">
-              Étape 3 — Fiche Personnages &amp; Casting Visuel
+              Étape 3 — Casting &amp; Direction Artistique des Personnages
             </h2>
             <p className="text-sm text-zinc-400">
-              Choisissez un template de <strong>Planche Personnages unifiée</strong> (1 seule image 9:16 ultra-cohérente à $0.04), collez votre propre prompt libre, ou passez en portraits individuels.
+              Choisissez librement votre <strong>Format</strong> (Planche unique ou Portraits individuels) et votre <strong>Style de personnages</strong> (ou écrivez votre propre style libre).
             </p>
           </div>
           <button
@@ -279,95 +313,209 @@ export function CharactersStageView({
           </button>
         </div>
 
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {SHEET_MODES.map((m) => {
-            const tpl = CHARACTER_SHEET_TEMPLATES[m];
-            const active = mode === m;
-            return (
-              <button
-                key={m}
-                type="button"
-                onClick={() => handleChangeMode(m)}
-                className={`rounded-xl border p-3 text-left transition ${
-                  active
-                    ? 'border-fuchsia-500 bg-fuchsia-600/15 text-white ring-1 ring-fuchsia-500/40'
-                    : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-xs font-bold text-white">{tpl.title}</span>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      active ? 'bg-fuchsia-500 text-zinc-950' : 'bg-zinc-800 text-zinc-300'
-                    }`}
-                  >
-                    {tpl.badge}
+        <div>
+          <div className="mb-2 text-xs font-bold uppercase tracking-wider text-zinc-400">
+            1. Format de génération
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => handleSelectFormat('UNIFIED_SHEET')}
+              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                formatMode === 'UNIFIED_SHEET'
+                  ? 'border-fuchsia-500 bg-fuchsia-600/15 text-white ring-1 ring-fuchsia-500/40'
+                  : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
+              }`}
+            >
+              <Layers className="mt-0.5 h-5 w-5 shrink-0 text-fuchsia-400" />
+              <div>
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <span>Planche Personnages Unifiée</span>
+                  <span className="rounded-full bg-fuchsia-500/25 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200">
+                    1 image · $0.04
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] leading-snug text-zinc-400">{tpl.description}</p>
-              </button>
-            );
-          })}
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Tous les personnages (3 à 5) sur une seule planche 9:16 aux proportions homogènes, réutilisée en référence &lt;IMAGE_0&gt; sur toutes les scènes.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectFormat('INDIVIDUAL_PORTRAITS')}
+              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                formatMode === 'INDIVIDUAL_PORTRAITS'
+                  ? 'border-violet-500 bg-violet-600/15 text-white ring-1 ring-violet-500/40'
+                  : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
+              }`}
+            >
+              <Users className="mt-0.5 h-5 w-5 shrink-0 text-violet-400" />
+              <div>
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <span>Portraits Individuels</span>
+                  <span className="rounded-full bg-violet-500/25 px-2 py-0.5 text-[10px] font-bold text-violet-200">
+                    1 image / perso
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Génère un portrait vertical 9:16 dédié pour chaque personnage dans le style choisi, régénérable indépendamment.
+                </p>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* SECTION 2: VISUAL STYLE GALLERY (compatible with BOTH Sheet & Individual Portraits!) */}
+        <div className="pt-2">
+          <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-400">
+            <Palette className="h-3.5 w-3.5 text-fuchsia-400" />
+            <span>2. Style visuel des personnages (valable en Planche comme en Portraits)</span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {CHARACTER_STYLE_PRESETS.map((preset) => {
+              const selected = styleId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleSelectStyle(preset.id)}
+                  className={`group relative flex flex-col overflow-hidden rounded-xl border text-left transition ${
+                    selected
+                      ? 'border-fuchsia-400 bg-studio-card ring-2 ring-fuchsia-500/50'
+                      : 'border-studio-border bg-studio-bg hover:border-zinc-500'
+                  }`}
+                >
+                  <div className="relative h-28 w-full overflow-hidden bg-zinc-950">
+                    {preset.previewImage ? (
+                      <img
+                        src={preset.previewImage}
+                        alt={preset.name}
+                        className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
+                      />
+                    ) : (
+                      <div
+                        className={`flex h-full w-full items-center justify-center bg-gradient-to-br ${preset.accentGradient}`}
+                      >
+                        <Sparkles className="h-6 w-6 text-white/75" />
+                      </div>
+                    )}
+                    <span className="absolute left-2 top-2 rounded-full bg-black/75 px-2 py-0.5 text-[9px] font-bold text-zinc-100 backdrop-blur">
+                      {preset.badge}
+                    </span>
+                    {selected && (
+                      <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-fuchsia-500 text-zinc-950 shadow">
+                        <Check className="h-3.5 w-3.5 stroke-[3]" />
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-2.5">
+                    <div className="line-clamp-1 text-xs font-bold text-white">{preset.name}</div>
+                    <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-zinc-400">
+                      {preset.description}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Custom Free Style Prompt Box */}
+          {styleId === 'CUSTOM_STYLE' && (
+            <div className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-950/15 p-3.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-300">
+                  Votre style personnalisé (appliqué à la Planche ou aux Portraits)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => persistFormatAndStyle(formatMode, 'CUSTOM_STYLE', customStylePrompt)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                >
+                  <Save className="h-3 w-3" />
+                  Enregistrer ce style
+                </button>
+              </div>
+              <textarea
+                rows={3}
+                value={customStylePrompt}
+                onChange={(e) => setCustomStylePrompt(e.target.value)}
+                placeholder="Ex: Cyberpunk neon claymation 3D, vegetable characters wearing futuristic street-techwear, glossy plastic-clay textures, rainy Tokyo neon rim light, ultra-expressive faces, no text..."
+                className="w-full rounded-lg border border-studio-border bg-studio-bg p-2.5 text-xs text-white focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          )}
         </div>
       </div>
 
-      {/* MODE A: UNIFIED CHARACTER REFERENCE SHEET (Fruits 3D / Pixar 3D / Custom Prompt) */}
-      {isSheetMode ? (
+      {/* SECTION 3A: UNIFIED SHEET WORKSPACE */}
+      {formatMode === 'UNIFIED_SHEET' ? (
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
           <div className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Layers className="h-4 w-4 text-fuchsia-400" />
+              <div>
                 <h3 className="text-sm font-bold text-white">
-                  Prompt de la Planche Personnages (100 % éditable)
+                  3. Prompt de la Planche — Style : <span className="text-fuchsia-300">{activeStyle.name}</span>
                 </h3>
+                <p className="text-xs text-zinc-400">
+                  Pré-remplissez automatiquement avec Grok à partir de votre scénario dans ce style, ou écrivez/modifiez librement votre prompt avant de générer.
+                </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busy || isSheetDrafting}
-                  onClick={handleDraftSheetPrompt}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/50 bg-violet-600/20 px-3 py-1.5 text-xs font-semibold text-violet-200 hover:bg-violet-600/30 disabled:opacity-50"
-                >
-                  {isSheetDrafting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Wand2 className="h-3.5 w-3.5" />
-                  )}
-                  {isSheetDrafting ? 'Rédaction par Grok...' : 'Pré-remplir depuis le scénario (Grok)'}
-                </button>
+              <button
+                type="button"
+                disabled={busy || isSheetDrafting}
+                onClick={handleDraftSheetPrompt}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/50 bg-violet-600/20 px-3.5 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-600/30 disabled:opacity-50"
+              >
+                {isSheetDrafting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="h-3.5 w-3.5" />
+                )}
+                {isSheetDrafting
+                  ? 'Rédaction par Grok...'
+                  : 'Générer le prompt dans ce style (Grok)'}
+              </button>
+            </div>
 
-                <button
-                  type="button"
-                  onClick={() => setSheetPrompt(FRUITS_DRAMA_EXAMPLE_PROMPT)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-studio-border bg-studio-card px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-fuchsia-500"
-                  title="Charge le prompt exact 'Les Fruits du Drame' (Framboise, Piment, Cedric, Perle, Maitre Glacon)"
-                >
-                  <BookOpen className="h-3.5 w-3.5 text-fuchsia-400" />
-                  Exemple Fruits du Drame
-                </button>
-              </div>
+            <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
+              <label className="inline-flex cursor-pointer items-center gap-2">
+                <input
+                  type="radio"
+                  name="sheetBg"
+                  checked={!scenicBackdrop}
+                  onChange={() => setScenicBackdrop(false)}
+                />
+                <span>Fond studio gris neutre (recommandé pour cohérence maximale des scènes)</span>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2">
+                <input
+                  type="radio"
+                  name="sheetBg"
+                  checked={scenicBackdrop}
+                  onChange={() => setScenicBackdrop(true)}
+                />
+                <span>Décor épique de groupe (façon affiche de film)</span>
+              </label>
             </div>
 
             <textarea
               rows={8}
               value={sheetPrompt}
               onChange={(e) => setSheetPrompt(e.target.value)}
-              placeholder={
-                templateMeta.reusablePattern ||
-                'Collez ou écrivez votre prompt complet de fiche personnages 9:16 (plain light grey background, full-body front view, no text...)'
-              }
+              placeholder={`Cliquez sur « Générer le prompt dans ce style (Grok) » pour créer la fiche des personnages de votre scénario en style "${activeStyle.name}", ou collez directement votre propre prompt...`}
               className="w-full rounded-xl border border-studio-border bg-studio-bg p-3.5 font-mono text-xs leading-relaxed text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
             />
 
-            {/* Rules reminder */}
             <div className="rounded-xl border border-studio-border/70 bg-studio-bg/60 p-3">
               <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                Règles appliquées ({templateMeta.title})
+                Règles du style actif ({activeStyle.name})
               </div>
               <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-zinc-400">
-                {templateMeta.rules.map((r, i) => (
+                {activeStyle.rules.map((r, i) => (
                   <li key={i}>{r}</li>
                 ))}
               </ul>
@@ -419,7 +567,6 @@ export function CharactersStageView({
               </div>
             </div>
 
-            {/* Optional voice assignment list for Multi-Voice TTS */}
             {isAnimatedShort && project.characters.length > 0 && (
               <div className="border-t border-studio-border pt-4">
                 <div className="mb-2 text-xs font-bold text-zinc-300">
@@ -450,7 +597,7 @@ export function CharactersStageView({
             )}
           </div>
 
-          {/* RIGHT: 9:16 Character Sheet Preview */}
+          {/* 9:16 Sheet Preview */}
           <div className="flex flex-col items-center rounded-2xl border border-studio-border bg-studio-panel p-4">
             <div className="mb-2 flex w-full items-center justify-between text-xs">
               <span className="font-bold text-white">Aperçu Planche 9:16</span>
@@ -478,7 +625,7 @@ export function CharactersStageView({
                     <>
                       <Layers className="h-7 w-7 text-zinc-600" />
                       <span>
-                        Cliquez sur « Pré-remplir depuis le scénario » ou collez votre prompt, puis lancez la génération de la planche.
+                        Sélectionnez un style ci-dessus, générez ou écrivez votre prompt, puis lancez la planche.
                       </span>
                     </>
                   )}
@@ -488,11 +635,12 @@ export function CharactersStageView({
           </div>
         </div>
       ) : (
-        /* MODE B: INDIVIDUAL PORTRAITS (existing workflow preserved 100%) */
+        /* SECTION 3B: INDIVIDUAL PORTRAITS IN SELECTED STYLE */
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-studio-border bg-studio-panel p-4">
             <div className="text-xs text-zinc-300">
-              Mode <strong>Portraits Individuels</strong> : génère 1 portrait 9:16 par personnage.
+              Format <strong>Portraits Individuels</strong> · Style actif :{' '}
+              <strong className="text-fuchsia-300">{activeStyle.name}</strong>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -502,7 +650,9 @@ export function CharactersStageView({
                 className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
               >
                 {isProposing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                {project.characters.length > 0 ? 'Régénérer les portraits' : 'Générer les portraits'}
+                {project.characters.length > 0
+                  ? `Régénérer les portraits (${activeStyle.name})`
+                  : `Générer les portraits (${activeStyle.name})`}
               </button>
 
               {isAnimatedShort && (
@@ -538,7 +688,7 @@ export function CharactersStageView({
                 required
                 value={newChar.name}
                 onChange={(e) => setNewChar((c) => ({ ...c, name: e.target.value }))}
-                placeholder="Nom du personnage (ex: Dame Ananas)"
+                placeholder="Nom du personnage (ex: Capitaine Avocat)"
                 className="rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white"
               />
               <select
@@ -557,7 +707,7 @@ export function CharactersStageView({
                 rows={2}
                 value={newChar.visualDescriptionEn}
                 onChange={(e) => setNewChar((c) => ({ ...c, visualDescriptionEn: e.target.value }))}
-                placeholder="Description visuelle en anglais"
+                placeholder="Description visuelle en anglais (le style actif sera appliqué automatiquement)"
                 className="rounded-lg border border-studio-border bg-studio-bg p-2.5 text-xs text-white md:col-span-2"
               />
               <div className="flex justify-end gap-2 md:col-span-2">
@@ -698,7 +848,7 @@ export function CharactersStageView({
             <div className="rounded-2xl border border-dashed border-studio-border bg-studio-panel/40 p-10 text-center">
               <UserCheck className="mx-auto mb-3 h-8 w-8 text-violet-400" />
               <p className="text-sm font-medium text-zinc-300">
-                Cliquez sur « Générer les portraits » pour créer des portraits individuels.
+                Cliquez sur « Générer les portraits ({activeStyle.name}) » pour créer les personnages dans cet univers visuel.
               </p>
             </div>
           )}

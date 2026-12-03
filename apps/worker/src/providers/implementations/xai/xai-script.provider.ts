@@ -1,5 +1,4 @@
 import {
-  CHARACTER_SHEET_TEMPLATES,
   CharacterProposal,
   CharacterProposalRequest,
   CharacterProposalsResponseSchema,
@@ -11,6 +10,7 @@ import {
   DEFAULT_SCRIPT_SYSTEM_PROMPT,
   DEFAULT_THUMBNAIL_SYSTEM_PROMPT,
   estimateCostUsd,
+  getCharacterStylePreset,
   IScriptProvider,
   ProviderExecutionContext,
   ProviderResult,
@@ -208,13 +208,27 @@ Retourne STRICTEMENT un objet JSON au format exact :
     if (!ctx.apiKey) throw new Error('Clé API xAI manquante.');
     const model = ctx.model || 'grok-4.20-0309-non-reasoning';
     const isShort = req.projectFormat === 'ANIMATED_SHORT';
+    const stylePreset = getCharacterStylePreset(req.characterStyleId);
+    const activeArtDirection =
+      req.characterStyleId === 'CUSTOM_STYLE' && req.customStylePrompt?.trim()
+        ? req.customStylePrompt.trim()
+        : stylePreset.artDirectionEn;
+
     const systemPrompt =
       req.systemPrompt ||
       (isShort ? DEFAULT_MULTI_CHARACTER_SYSTEM_PROMPT : DEFAULT_CHARACTER_SYSTEM_PROMPT);
     const count = req.count ?? (isShort ? 4 : 3);
 
+    const styleDirectiveBlock = `MANDATORY CHARACTER ART STYLE (${stylePreset.name}):
+${activeArtDirection}
+Rules:
+- ${stylePreset.rules.join('\n- ')}
+- Every character's portrait_prompt_en and consistency_tokens_en MUST strictly follow this exact art direction (skin texture, costumes, lighting, universe). Use plain ASCII names without accents in English prompts.`;
+
     const userPrompt = isShort
-      ? `Titre de l'épisode : ${req.title}
+      ? `${styleDirectiveBlock}
+
+Titre de l'épisode : ${req.title}
 Objet fil rouge : ${req.signaturePropEn || 'Aucun'}
 Personnages mentionnés dans les scènes : ${req.expectedCharacterNames?.join(', ') || 'À déduire du script (2 à 4 personnages)'}
 Direction artistique (Visual Bible) :
@@ -225,7 +239,7 @@ Script dialogué :
 ${req.fullScript}
 """
 
-Génère le CASTING COMPLET (${req.expectedCharacterNames?.length ? req.expectedCharacterNames.length : `3 à ${count}`} personnages distincts : 1 protagoniste is_primary=true + les personnages secondaires).
+Génère le CASTING COMPLET (${req.expectedCharacterNames?.length ? req.expectedCharacterNames.length : `3 à ${count}`} personnages distincts : 1 protagoniste is_primary=true + les personnages secondaires) TOUS dans le style visuel imposé ci-dessus.
 Format JSON strict :
 {
   "proposals": [
@@ -233,15 +247,17 @@ Format JSON strict :
       "name": "Nom exact utilisé dans le scénario",
       "role": "Protagoniste / Personnage secondaire",
       "archetype": "Archétype visuel court",
-      "visual_description_en": "Description détaillée 3D en anglais",
-      "portrait_prompt_en": "Pixar 3D vertical 9:16 portrait, expressive face, clean background matching universe, no text...",
+      "visual_description_en": "Description détaillée en anglais dans le style imposé",
+      "portrait_prompt_en": "Vertical 9:16 individual character portrait matching the mandatory style above, full or three-quarter body, expressive face, clean matching studio/world lighting, no text...",
       "consistency_tokens_en": "Compact immutable character visual tokens in English",
       "voice_id": "fr-FR-EloiseNeural",
       "is_primary": true
     }
   ]
 }`
-      : `Titre de la vidéo : ${req.title}
+      : `${styleDirectiveBlock}
+
+Titre de la vidéo : ${req.title}
 Direction artistique (Visual Bible) :
 ${JSON.stringify(req.visualBible, null, 2)}
 
@@ -250,7 +266,7 @@ Script complet :
 ${req.fullScript}
 """
 
-Propose EXACTEMENT ${count} options distinctes de personnage principal visuellement fortes et cohérentes avec l'histoire.
+Propose EXACTEMENT ${count} options distinctes de personnage principal dans le style visuel imposé ci-dessus.
 Format JSON strict :
 {
   "proposals": [
@@ -259,7 +275,7 @@ Format JSON strict :
       "role": "Rôle dans l'histoire (ex: Explorateur, Enquêteur, Protagoniste)",
       "archetype": "Archétype visuel court",
       "visual_description_en": "Description détaillée en anglais",
-      "portrait_prompt_en": "Portrait vertical 9:16 haute qualité cinématographique, no text, ...",
+      "portrait_prompt_en": "Vertical 9:16 character portrait matching the mandatory style above, no text, ...",
       "consistency_tokens_en": "Compact immutable character visual tokens in English",
       "voice_id": "fr-FR-HenriNeural",
       "is_primary": true
@@ -300,14 +316,29 @@ Format JSON strict :
   ): Promise<ProviderResult<{ prompt: string; characterNames: string[] }>> {
     if (!ctx.apiKey) throw new Error('Clé API xAI manquante.');
     const model = ctx.model || 'grok-4.20-0309-non-reasoning';
-    const template = CHARACTER_SHEET_TEMPLATES[req.mode] || CHARACTER_SHEET_TEMPLATES.SHEET_FRUITS_3D;
+    const stylePreset = getCharacterStylePreset(req.characterStyleId);
+    const activeArtDirection =
+      req.characterStyleId === 'CUSTOM_STYLE' && req.customStylePrompt?.trim()
+        ? req.customStylePrompt.trim()
+        : stylePreset.artDirectionEn;
 
-    const systemPrompt = `You are a Pixar 3D Character Sheet Prompt Engineer.
-Generate ONE single clean English image-generation prompt for a vertical 9:16 character reference sheet following ALL rules below strictly:
-- ${template.rules.join('\n- ')}
+    const backdropRule = req.scenicBackdrop
+      ? 'Place all 3 to 5 characters standing side-by-side full-body in an epic wide cinematic lineup set directly inside their rich thematic world background (like a movie ensemble cast poster), vertical 9:16, no text.'
+      : `Place all 3 to 5 characters in full-body front view with equal/clear proportions on a ${stylePreset.sheetBackgroundEn}, organized cleanly in 1 or 2 rows, no text, so every character is effortlessly reusable as a reference.`;
+
+    const systemPrompt = `You are a Master Character Sheet Prompt Engineer for vertical 9:16 animated & cinematic videos.
+Generate ONE single clean English image-generation prompt for a vertical 9:16 character reference sheet of 3 to 5 characters from the story, strictly embodying this chosen visual style:
+
+CHOSEN VISUAL STYLE (${stylePreset.name}):
+${activeArtDirection}
+
+MANDATORY RULES:
+- ${backdropRule}
+- ${stylePreset.rules.join('\n- ')}
+- Number each character cleanly: (1) Name: ..., (2) Name: ..., (3) Name: ... (3 to 5 characters max).
 - Use ONLY plain ASCII letters in character names (no French accents: Cedric, Maitre Glacon, Lea, etc.).
-- Follow this proven reusable pattern closely:
-${template.reusablePattern || CHARACTER_SHEET_TEMPLATES.SHEET_FRUITS_3D.reusablePattern}
+- Reserve one warm accent colour for the key troublemaker/protagonist when appropriate.
+- End with: "Same characters must be reusable across all scenes, clear distinct silhouettes, sharp expressive faces, no text, no watermark."
 Return STRICTLY valid JSON: { "prompt": "...", "character_names": ["Name1", "Name2", ...] }.`;
 
     const userPrompt = `Story Title: ${req.title}
@@ -321,7 +352,7 @@ Script:
 ${req.fullScript}
 """
 
-Write the complete character reference sheet prompt in English now.`;
+Write the complete character reference sheet prompt in English now, strictly in the "${stylePreset.name}" style.`;
 
     const startedAt = Date.now();
     const res = await xaiChatJson({

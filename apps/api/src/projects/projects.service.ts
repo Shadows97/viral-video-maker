@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   CharacterSheetModeEnum,
+  CharacterStyleIdEnum,
   countFrenchWords,
   DialogueLine,
   isStageUnlocked,
@@ -90,6 +91,8 @@ export class ProjectsService {
     visualStyleHint?: string;
     projectFormat?: string;
     audioMode?: string;
+    characterStyleId?: string;
+    customStylePrompt?: string;
     signaturePropEn?: string;
     endingCtaText?: string;
     presetId?: string;
@@ -108,6 +111,11 @@ export class ProjectsService {
     const audioMode = ProjectAudioModeEnum.safeParse(body.audioMode).success
       ? body.audioMode!
       : defaultAudioMode;
+    const defaultStyle =
+      projectFormat === 'ANIMATED_SHORT' ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM';
+    const characterStyleId = CharacterStyleIdEnum.safeParse(body.characterStyleId).success
+      ? body.characterStyleId!
+      : defaultStyle;
 
     let routingOverride = body.routingOverride
       ? PipelineRoutingConfigSchema.parse(body.routingOverride)
@@ -138,7 +146,9 @@ export class ProjectsService {
           body.endingCtaText?.trim() ||
           (projectFormat === 'ANIMATED_SHORT' ? 'ABONNE-TOI POUR LA SUITE' : null),
         characterSheetMode:
-          projectFormat === 'ANIMATED_SHORT' ? 'SHEET_FRUITS_3D' : 'INDIVIDUAL_PORTRAITS',
+          projectFormat === 'ANIMATED_SHORT' ? 'UNIFIED_SHEET' : 'INDIVIDUAL_PORTRAITS',
+        characterStyleId,
+        customStylePrompt: body.customStylePrompt?.trim() || null,
         status: 'DRAFT',
         currentStage: 'SCRIPT',
         validatedStages: ['TOPIC'],
@@ -163,6 +173,8 @@ export class ProjectsService {
       signaturePropEn?: string | null;
       endingCtaText?: string | null;
       characterSheetMode?: string;
+      characterStyleId?: string;
+      customStylePrompt?: string | null;
       characterSheetPrompt?: string | null;
       closedLoopEnding?: boolean;
       routingOverride?: unknown;
@@ -191,6 +203,12 @@ export class ProjectsService {
     }
     if (body.characterSheetMode && CharacterSheetModeEnum.safeParse(body.characterSheetMode).success) {
       data.characterSheetMode = body.characterSheetMode;
+    }
+    if (body.characterStyleId && CharacterStyleIdEnum.safeParse(body.characterStyleId).success) {
+      data.characterStyleId = body.characterStyleId;
+    }
+    if (body.customStylePrompt !== undefined) {
+      data.customStylePrompt = body.customStylePrompt?.trim() || null;
     }
     if (body.characterSheetPrompt !== undefined) {
       data.characterSheetPrompt = body.characterSheetPrompt?.trim() || null;
@@ -464,17 +482,30 @@ export class ProjectsService {
   }
 
   // --- Étape 3 : Proposition de personnages ---
-  async triggerProposeCharacters(id: string) {
+  async triggerProposeCharacters(
+    id: string,
+    opts?: { characterStyleId?: string; customStylePrompt?: string },
+  ) {
     const project = await this.getProject(id);
     assertStageUnlocked('CHARACTERS', project.validatedStages);
+
+    const styleUpdate: Record<string, unknown> = {};
+    if (opts?.characterStyleId && CharacterStyleIdEnum.safeParse(opts.characterStyleId).success) {
+      styleUpdate.characterStyleId = opts.characterStyleId;
+    }
+    if (opts?.customStylePrompt !== undefined) {
+      styleUpdate.customStylePrompt = opts.customStylePrompt?.trim() || null;
+    }
 
     await this.prisma.project.update({
       where: { id },
       data: {
         status: 'PROPOSING_CHARACTERS',
         currentStage: 'CHARACTERS',
+        characterSheetMode: 'INDIVIDUAL_PORTRAITS',
         skipCharacter: false,
         errorMessage: null,
+        ...styleUpdate,
       },
     });
 
@@ -484,7 +515,7 @@ export class ProjectsService {
       type: 'PROGRESS',
       stage: 'CHARACTERS',
       status: 'PROPOSING_CHARACTERS',
-      message: 'Génération des propositions de personnages et portraits...',
+      message: 'Génération des portraits individuels dans le style sélectionné...',
     });
 
     return { queued: true, stage: 'CHARACTERS' };
@@ -686,17 +717,34 @@ export class ProjectsService {
     return this.getProject(projectId);
   }
 
-  async draftCharacterSheetPrompt(projectId: string, modeInput?: string) {
+  async draftCharacterSheetPrompt(
+    projectId: string,
+    opts?: {
+      mode?: string;
+      characterStyleId?: string;
+      customStylePrompt?: string;
+      scenicBackdrop?: boolean;
+    },
+  ) {
     const project = await this.getProject(projectId);
     assertStageUnlocked('CHARACTERS', project.validatedStages);
-    const mode = CharacterSheetModeEnum.safeParse(modeInput).success
-      ? modeInput!
-      : project.characterSheetMode || 'SHEET_FRUITS_3D';
+    const mode =
+      opts?.mode && CharacterSheetModeEnum.safeParse(opts.mode).success
+        ? opts.mode
+        : 'UNIFIED_SHEET';
+    const characterStyleId =
+      opts?.characterStyleId && CharacterStyleIdEnum.safeParse(opts.characterStyleId).success
+        ? opts.characterStyleId
+        : project.characterStyleId || 'FRUITS_PIXAR_CUTE';
 
     await this.prisma.project.update({
       where: { id: projectId },
       data: {
         characterSheetMode: mode,
+        characterStyleId,
+        ...(opts?.customStylePrompt !== undefined
+          ? { customStylePrompt: opts.customStylePrompt?.trim() || null }
+          : {}),
         characterSheetStatus: 'DRAFTING',
         errorMessage: null,
       },
@@ -705,16 +753,18 @@ export class ProjectsService {
     await this.queue.enqueue(QUEUE_NAMES.CHARACTERS, 'draft-character-sheet-prompt', {
       projectId,
       mode,
+      characterStyleId,
+      scenicBackdrop: Boolean(opts?.scenicBackdrop),
     });
 
     await this.queue.publishProjectEvent({
       projectId,
       type: 'PROGRESS',
       stage: 'CHARACTERS',
-      message: `Rédaction automatique du prompt de planche (${mode}) via Grok...`,
+      message: `Rédaction automatique du prompt de planche (${characterStyleId}) via Grok...`,
     });
 
-    return { queued: true, mode };
+    return { queued: true, mode, characterStyleId };
   }
 
   async generateCharacterSheet(projectId: string, promptOverride?: string, modeOverride?: string) {

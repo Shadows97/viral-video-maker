@@ -28,7 +28,12 @@ async function bootstrap() {
         if (job.name === 'regenerate-character-portrait') {
           await processors.handleRegenerateCharacterPortrait(job.data.projectId, job.data.characterId);
         } else if (job.name === 'draft-character-sheet-prompt') {
-          await processors.handleDraftCharacterSheetPrompt(job.data.projectId, job.data.mode);
+          await processors.handleDraftCharacterSheetPrompt(
+            job.data.projectId,
+            job.data.mode,
+            job.data.characterStyleId,
+            job.data.scenicBackdrop,
+          );
         } else if (job.name === 'generate-character-sheet') {
           await processors.handleGenerateCharacterSheet(job.data.projectId);
         } else {

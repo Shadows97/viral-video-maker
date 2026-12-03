@@ -79,8 +79,11 @@ export class ProjectsController {
 
   // Étape 3 : Personnages
   @Post(':id/propose-characters')
-  proposeCharacters(@Param('id') id: string) {
-    return this.projects.triggerProposeCharacters(id);
+  proposeCharacters(
+    @Param('id') id: string,
+    @Body() body?: { characterStyleId?: string; customStylePrompt?: string },
+  ) {
+    return this.projects.triggerProposeCharacters(id, body);
   }
 
   @Post(':id/characters')
@@ -121,8 +124,17 @@ export class ProjectsController {
   }
 
   @Post(':id/character-sheet/draft-prompt')
-  draftCharacterSheetPrompt(@Param('id') id: string, @Body() body?: { mode?: string }) {
-    return this.projects.draftCharacterSheetPrompt(id, body?.mode);
+  draftCharacterSheetPrompt(
+    @Param('id') id: string,
+    @Body()
+    body?: {
+      mode?: string;
+      characterStyleId?: string;
+      customStylePrompt?: string;
+      scenicBackdrop?: boolean;
+    },
+  ) {
+    return this.projects.draftCharacterSheetPrompt(id, body);
   }
 
   @Post(':id/character-sheet/generate')

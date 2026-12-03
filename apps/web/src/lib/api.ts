@@ -1,5 +1,6 @@
 import type {
   CharacterSheetMode,
+  CharacterStyleId,
   DialogueLine,
   PipelineRoutingConfig,
   PipelineStage,
@@ -162,6 +163,8 @@ export interface ProjectDetailDto {
   selectedCharacterId: string | null;
   skipCharacter: boolean;
   characterSheetMode: CharacterSheetMode;
+  characterStyleId: CharacterStyleId;
+  customStylePrompt: string | null;
   characterSheetPrompt: string | null;
   characterSheetImageKey: string | null;
   characterSheetStatus: string;

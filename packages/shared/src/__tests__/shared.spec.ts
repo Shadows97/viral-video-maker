@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
-  CHARACTER_SHEET_TEMPLATES,
+  CHARACTER_STYLE_PRESETS,
   countFrenchWords,
   decryptSecret,
   encryptSecret,
   estimateCostUsd,
+  getCharacterStylePreset,
   isStageUnlocked,
   maskApiKey,
   PipelineRoutingConfigSchema,
@@ -121,9 +122,10 @@ describe('@virale/shared storyboard, routing & stage gates', () => {
     expect(parsed.scenes[0].dialogues).toHaveLength(2);
   });
 
-  it('strips French accents for English character sheet prompts and exposes templates', () => {
+  it('strips French accents for English character sheet prompts and exposes style presets', () => {
     expect(stripFrenchAccents('Maître Glaçon & Cédric — Éloïse')).toBe('Maitre Glacon & Cedric — Eloise');
-    expect(CHARACTER_SHEET_TEMPLATES.SHEET_FRUITS_3D.examplePrompt).toContain('Framboise');
-    expect(CHARACTER_SHEET_TEMPLATES.SHEET_PIXAR_3D.reusablePattern).toContain('plain light grey background');
+    expect(CHARACTER_STYLE_PRESETS.length).toBeGreaterThanOrEqual(10);
+    expect(getCharacterStylePreset('FRUITS_STEAMPUNK_SKY').previewImage).toBe('/styles/fruits-steampunk.jpg');
+    expect(getCharacterStylePreset('FRUITS_DARK_FANTASY').artDirectionEn).toContain('durian');
   });
 });

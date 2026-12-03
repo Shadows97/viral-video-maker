@@ -5,8 +5,10 @@ import { join } from 'path';
 import { promisify } from 'util';
 import {
   CharacterSheetMode,
+  CharacterStyleId,
   DEFAULT_SUBTITLE_STYLE,
   DialogueLine,
+  getCharacterStylePreset,
   ProjectAudioMode,
   ProjectFormat,
   ReferenceImageInput,
@@ -181,60 +183,48 @@ export class PipelineProcessors {
         ),
       );
 
-      // If ANIMATED_SHORT already has pre-seeded PENDING cast from cast_plan (no images yet), generate their portraits directly!
-      let targetChars = project.characters;
-      const shouldReusePreseeded =
-        projectFormat === 'ANIMATED_SHORT' &&
-        targetChars.length > 0 &&
-        targetChars.every((c) => !c.imageKey);
+      // Always regenerate character proposals in the user's chosen style!
+      const proposalsRes = await scriptProvider.proposeCharacters(
+        {
+          title: project.title,
+          fullScript: project.fullScript,
+          visualBible: project.visualBible as VisualBible,
+          projectFormat,
+          characterStyleId: (project.characterStyleId || 'FRUITS_PIXAR_CUTE') as CharacterStyleId,
+          customStylePrompt: project.customStylePrompt || undefined,
+          expectedCharacterNames: sceneCharNames,
+          signaturePropEn: project.signaturePropEn || undefined,
+          count: projectFormat === 'ANIMATED_SHORT' ? Math.max(3, Math.min(sceneCharNames.length || 4, 5)) : 3,
+          systemPrompt:
+            projectFormat === 'ANIMATED_SHORT' ? undefined : appSetting?.characterSystemPrompt || undefined,
+        },
+        { apiKey: scriptKey, model: routing.script.model },
+      );
 
-      if (!shouldReusePreseeded) {
-        const proposalsRes = await scriptProvider.proposeCharacters(
-          {
-            title: project.title,
-            fullScript: project.fullScript,
-            visualBible: project.visualBible as VisualBible,
-            projectFormat,
-            expectedCharacterNames: sceneCharNames,
-            signaturePropEn: project.signaturePropEn || undefined,
-            count: projectFormat === 'ANIMATED_SHORT' ? Math.max(3, Math.min(sceneCharNames.length || 4, 5)) : 3,
-            systemPrompt:
-              projectFormat === 'ANIMATED_SHORT' ? undefined : appSetting?.characterSystemPrompt || undefined,
+      await recordJobLog({ projectId, stage: 'CHARACTER_PROPOSALS', usage: proposalsRes.usage });
+
+      await prisma.characterOption.deleteMany({ where: { projectId } });
+      const created = [];
+      for (let idx = 0; idx < proposalsRes.data.length; idx++) {
+        const p = proposalsRes.data[idx];
+        const row = await prisma.characterOption.create({
+          data: {
+            projectId,
+            name: p.name,
+            role: p.role,
+            archetype: p.archetype,
+            visualDescriptionEn: p.visual_description_en,
+            portraitPromptEn: p.portrait_prompt_en,
+            consistencyTokensEn: p.consistency_tokens_en,
+            voiceId: p.voice_id || (idx === 0 ? 'fr-FR-EloiseNeural' : 'fr-FR-HenriNeural'),
+            isPrimary: Boolean(p.is_primary || idx === 0),
+            isSelected: projectFormat === 'ANIMATED_SHORT',
+            status: 'GENERATING',
           },
-          { apiKey: scriptKey, model: routing.script.model },
-        );
-
-        await recordJobLog({ projectId, stage: 'CHARACTER_PROPOSALS', usage: proposalsRes.usage });
-
-        await prisma.characterOption.deleteMany({ where: { projectId } });
-        const created = [];
-        for (let idx = 0; idx < proposalsRes.data.length; idx++) {
-          const p = proposalsRes.data[idx];
-          const row = await prisma.characterOption.create({
-            data: {
-              projectId,
-              name: p.name,
-              role: p.role,
-              archetype: p.archetype,
-              visualDescriptionEn: p.visual_description_en,
-              portraitPromptEn: p.portrait_prompt_en,
-              consistencyTokensEn: p.consistency_tokens_en,
-              voiceId: p.voice_id || (idx === 0 ? 'fr-FR-EloiseNeural' : 'fr-FR-HenriNeural'),
-              isPrimary: Boolean(p.is_primary || idx === 0),
-              // In ANIMATED_SHORT, select the whole cast by default; in FACELESS, user picks 1
-              isSelected: projectFormat === 'ANIMATED_SHORT',
-              status: 'GENERATING',
-            },
-          });
-          created.push(row);
-        }
-        targetChars = created;
-      } else {
-        await prisma.characterOption.updateMany({
-          where: { projectId },
-          data: { status: 'GENERATING', errorLog: null },
         });
+        created.push(row);
       }
+      const targetChars = created;
 
       await publishEvent({
         projectId,
@@ -275,12 +265,16 @@ export class PipelineProcessors {
     const { routing } = await resolveProjectRouting(projectId);
     const imageProvider = this.registry.getImage(routing.image.provider);
     const apiKey = await getDecryptedProviderKey(routing.image.provider);
+    const stylePreset = getCharacterStylePreset(project.characterStyleId);
+    const stylePrefix =
+      project.characterStyleId === 'CUSTOM_STYLE' && project.customStylePrompt?.trim()
+        ? project.customStylePrompt.trim()
+        : stylePreset.artDirectionEn;
 
     try {
       const res = await imageProvider.generateImage(
         {
-          prompt: char.portraitPromptEn,
-          visualBible: (project.visualBible as VisualBible) || undefined,
+          prompt: stripFrenchAccents(`${stylePrefix ? `Art Style: ${stylePrefix} ` : ''}${char.portraitPromptEn}`),
           signaturePropEn: char.isPrimary ? project.signaturePropEn || undefined : undefined,
           aspectRatio: '9:16',
         },
@@ -318,7 +312,12 @@ export class PipelineProcessors {
     }
   }
 
-  async handleDraftCharacterSheetPrompt(projectId: string, mode: CharacterSheetMode): Promise<void> {
+  async handleDraftCharacterSheetPrompt(
+    projectId: string,
+    mode: CharacterSheetMode,
+    characterStyleId?: CharacterStyleId,
+    scenicBackdrop?: boolean,
+  ): Promise<void> {
     const project = await prisma.project.findUniqueOrThrow({
       where: { id: projectId },
       include: { scenes: { orderBy: { order: 'asc' } } },
@@ -330,6 +329,7 @@ export class PipelineProcessors {
     const { routing } = await resolveProjectRouting(projectId);
     const scriptProvider = this.registry.getScript(routing.script.provider);
     const apiKey = await getDecryptedProviderKey(routing.script.provider);
+    const resolvedStyle = (characterStyleId || project.characterStyleId || 'FRUITS_PIXAR_CUTE') as CharacterStyleId;
 
     const expectedNames = Array.from(
       new Set(
@@ -350,6 +350,9 @@ export class PipelineProcessors {
           fullScript: project.fullScript,
           visualBible: project.visualBible as VisualBible,
           mode,
+          characterStyleId: resolvedStyle,
+          customStylePrompt: project.customStylePrompt || undefined,
+          scenicBackdrop: Boolean(scenicBackdrop),
           expectedCharacterNames: expectedNames,
           signaturePropEn: project.signaturePropEn || undefined,
         },
