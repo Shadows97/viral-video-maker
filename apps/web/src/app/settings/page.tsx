@@ -170,7 +170,7 @@ export default function SettingsPage() {
           type="button"
           disabled={saving}
           onClick={handleSaveSettings}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-50"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-50 sm:w-auto"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           Enregistrer tous les paramètres
@@ -229,18 +229,18 @@ export default function SettingsPage() {
                   )}
                 </div>
 
-                <div className="flex gap-2">
+                <div className="flex min-w-0 gap-2">
                   <input
                     type="password"
                     value={keyInputs[prov.id] || ''}
                     onChange={(e) => setKeyInputs((p) => ({ ...p, [prov.id]: e.target.value }))}
                     placeholder={stored ? 'Saisir une nouvelle clé pour remplacer...' : `Coller votre clé API ${prov.displayName}...`}
-                    className="flex-1 rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
+                    className="min-w-0 flex-1 rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => handleSaveKey(prov.id)}
-                    className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-500"
+                    className="shrink-0 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-500"
                   >
                     Enregistrer
                   </button>

@@ -4,6 +4,7 @@ import {
   CharacterStyleIdEnum,
   countFrenchWords,
   DialogueLine,
+  getCharacterStylePreset,
   isStageUnlocked,
   PipelineRoutingConfigSchema,
   PipelineStage,
@@ -534,23 +535,29 @@ export class ProjectsService {
       isPrimary?: boolean;
     },
   ) {
-    await this.getProject(projectId);
+    const project = await this.getProject(projectId);
     const name = body.name?.trim();
     const desc = body.visualDescriptionEn?.trim();
     if (!name || !desc) {
       throw new BadRequestException('Le nom et la description visuelle du personnage sont obligatoires.');
     }
 
+    const stylePreset = getCharacterStylePreset(project.characterStyleId);
+    const activeArt =
+      project.characterStyleId === 'CUSTOM_STYLE' && project.customStylePrompt?.trim()
+        ? project.customStylePrompt.trim()
+        : stylePreset.artDirectionEn;
+
     const created = await this.prisma.characterOption.create({
       data: {
         projectId,
         name,
         role: body.role?.trim() || 'Personnage secondaire',
-        archetype: body.archetype?.trim() || 'Personnage 3D expressif',
+        archetype: body.archetype?.trim() || stylePreset.badge || 'Personnage expressif',
         visualDescriptionEn: desc,
         portraitPromptEn:
           body.portraitPromptEn?.trim() ||
-          `Pixar 3D stylized vertical 9:16 portrait of ${name}: ${desc}, warm cinematic lighting, neutral studio background, no text`,
+          `Vertical 9:16 individual character reference portrait of ${name} (${desc}), strictly in style: ${activeArt}, 15% headroom above head/crown, neutral studio background, no text`,
         consistencyTokensEn: body.consistencyTokensEn?.trim() || desc,
         voiceId: body.voiceId?.trim() || 'fr-FR-HenriNeural',
         isPrimary: Boolean(body.isPrimary),

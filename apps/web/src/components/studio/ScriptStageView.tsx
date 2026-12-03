@@ -529,7 +529,8 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
             Aucun scénario généré pour ce projet.
           </p>
           <p className="mt-1 text-xs text-zinc-500">
-            Cliquez sur « Générer le scénario avec Grok » pour transformer votre source en storyboard viral de 16–20 scènes.
+            Cliquez sur « Générer le scénario avec Grok » pour transformer votre source en storyboard viral de{' '}
+            {isAnimatedShort ? '13–15 scènes (> 60 s)' : '16–19 scènes (> 60 s)'}.
           </p>
         </div>
       )}

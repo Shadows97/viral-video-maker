@@ -53,6 +53,13 @@ export function CharactersStageView({
   const [scenicBackdrop, setScenicBackdrop] = useState(false);
 
   const [sheetPrompt, setSheetPrompt] = useState(project.characterSheetPrompt || '');
+  const [lastSyncedServerPrompt, setLastSyncedServerPrompt] = useState(
+    project.characterSheetPrompt || '',
+  );
+  const [promptStyleOwner, setPromptStyleOwner] = useState<CharacterStyleId>(
+    project.characterStyleId ||
+      (project.projectFormat === 'ANIMATED_SHORT' ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM'),
+  );
   const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({});
   const [showAddForm, setShowAddForm] = useState(false);
   const [newChar, setNewChar] = useState({
@@ -63,14 +70,22 @@ export function CharactersStageView({
   });
 
   useEffect(() => {
-    if (project.characterSheetPrompt && project.characterSheetStatus === 'DRAFT_READY') {
-      setSheetPrompt(project.characterSheetPrompt);
+    const incoming = project.characterSheetPrompt || '';
+    if (incoming && incoming !== lastSyncedServerPrompt) {
+      setSheetPrompt(incoming);
+      setLastSyncedServerPrompt(incoming);
+      if (project.characterStyleId) {
+        setPromptStyleOwner(project.characterStyleId);
+      }
     }
-  }, [project.characterSheetPrompt, project.characterSheetStatus]);
+  }, [project.characterSheetPrompt, project.characterStyleId, lastSyncedServerPrompt]);
 
   const isAnimatedShort = project.projectFormat === 'ANIMATED_SHORT';
   const activeStyle = getCharacterStylePreset(styleId);
+  const hasStyleMismatchOnPrompt =
+    Boolean(sheetPrompt.trim()) && promptStyleOwner !== styleId && !project.characterSheetStatus?.includes('DRAFTING');
   const selectedCount = project.characters.filter((c) => c.isSelected).length;
+  const selectedWithImageCount = project.characters.filter((c) => c.isSelected && Boolean(c.imageKey)).length;
   const isProposing =
     project.status === 'PROPOSING_CHARACTERS' ||
     project.characters.some((c) => c.status === 'GENERATING');
@@ -329,9 +344,9 @@ export function CharactersStageView({
             >
               <Layers className="mt-0.5 h-5 w-5 shrink-0 text-fuchsia-400" />
               <div>
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-white">
                   <span>Planche Personnages Unifiée</span>
-                  <span className="rounded-full bg-fuchsia-500/25 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200">
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-fuchsia-500/25 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200">
                     1 image · $0.04
                   </span>
                 </div>
@@ -373,7 +388,7 @@ export function CharactersStageView({
             <span>2. Style visuel des personnages (valable en Planche comme en Portraits)</span>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-5">
             {CHARACTER_STYLE_PRESETS.map((preset) => {
               const selected = styleId === preset.id;
               return (
@@ -387,7 +402,7 @@ export function CharactersStageView({
                       : 'border-studio-border bg-studio-bg hover:border-zinc-500'
                   }`}
                 >
-                  <div className="relative h-28 w-full overflow-hidden bg-zinc-950">
+                  <div className="relative h-24 w-full overflow-hidden bg-zinc-950 sm:h-28">
                     {preset.previewImage ? (
                       <img
                         src={preset.previewImage}
@@ -412,7 +427,7 @@ export function CharactersStageView({
                   </div>
 
                   <div className="p-2.5">
-                    <div className="line-clamp-1 text-xs font-bold text-white">{preset.name}</div>
+                    <div className="line-clamp-2 text-xs font-bold leading-tight text-white">{preset.name}</div>
                     <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-zinc-400">
                       {preset.description}
                     </p>
@@ -453,7 +468,7 @@ export function CharactersStageView({
       {/* SECTION 3A: UNIFIED SHEET WORKSPACE */}
       {formatMode === 'UNIFIED_SHEET' ? (
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-          <div className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
+          <div className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-white">
@@ -467,8 +482,11 @@ export function CharactersStageView({
               <button
                 type="button"
                 disabled={busy || isSheetDrafting}
-                onClick={handleDraftSheetPrompt}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/50 bg-violet-600/20 px-3.5 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-600/30 disabled:opacity-50"
+                onClick={() => {
+                  setPromptStyleOwner(styleId);
+                  handleDraftSheetPrompt();
+                }}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-violet-500/50 bg-violet-600/20 px-3.5 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-600/30 disabled:opacity-50 sm:w-auto"
               >
                 {isSheetDrafting ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -480,6 +498,26 @@ export function CharactersStageView({
                   : 'Générer le prompt dans ce style (Grok)'}
               </button>
             </div>
+
+            {hasStyleMismatchOnPrompt && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200">
+                <span>
+                  Vous avez changé de style vers <strong>{activeStyle.name}</strong> : pensez à régénérer le prompt ci-dessous avant de lancer l’image !
+                </span>
+                <button
+                  type="button"
+                  disabled={busy || isSheetDrafting}
+                  onClick={() => {
+                    setPromptStyleOwner(styleId);
+                    handleDraftSheetPrompt();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-zinc-950 hover:bg-amber-400"
+                >
+                  <Wand2 className="h-3 w-3" />
+                  Adapter le prompt à {activeStyle.name}
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300">
               <label className="inline-flex cursor-pointer items-center gap-2">
@@ -505,7 +543,10 @@ export function CharactersStageView({
             <textarea
               rows={8}
               value={sheetPrompt}
-              onChange={(e) => setSheetPrompt(e.target.value)}
+              onChange={(e) => {
+                setSheetPrompt(e.target.value);
+                setPromptStyleOwner(styleId);
+              }}
               placeholder={`Cliquez sur « Générer le prompt dans ce style (Grok) » pour créer la fiche des personnages de votre scénario en style "${activeStyle.name}", ou collez directement votre propre prompt...`}
               className="w-full rounded-xl border border-studio-border bg-studio-bg p-3.5 font-mono text-xs leading-relaxed text-zinc-100 focus:border-fuchsia-500 focus:outline-none"
             />
@@ -521,23 +562,23 @@ export function CharactersStageView({
               </ul>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleSaveSheetPrompt}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-studio-border bg-studio-card px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-violet-500"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-studio-border bg-studio-card px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-violet-500 sm:w-auto"
               >
                 <Save className="h-3.5 w-3.5" />
                 Enregistrer le prompt
               </button>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
                 <button
                   type="button"
                   disabled={busy || isSheetGenerating || !sheetPrompt.trim()}
                   onClick={handleGenerateSheet}
-                  className="inline-flex items-center gap-2 rounded-xl bg-fuchsia-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-fuchsia-600/20 hover:bg-fuchsia-500 disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-fuchsia-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-fuchsia-600/20 hover:bg-fuchsia-500 disabled:opacity-50 sm:w-auto"
                 >
                   {isSheetGenerating ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -558,7 +599,7 @@ export function CharactersStageView({
                     type="button"
                     disabled={busy || isSheetGenerating}
                     onClick={handleValidateStage}
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-50 sm:w-auto"
                   >
                     <CheckCircle2 className="h-4 w-4" />
                     Valider la Planche → Scènes
@@ -576,13 +617,13 @@ export function CharactersStageView({
                   {project.characters.map((char) => (
                     <div
                       key={char.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs"
+                      className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-xs"
                     >
-                      <span className="font-semibold text-white">{char.name}</span>
+                      <span className="truncate font-semibold text-white">{char.name}</span>
                       <select
                         value={char.voiceId || 'fr-FR-HenriNeural'}
                         onChange={(e) => handleVoiceChange(char.id, e.target.value)}
-                        className="rounded border border-studio-border bg-studio-panel px-2 py-1 text-[11px] text-zinc-200"
+                        className="max-w-[58%] truncate rounded border border-studio-border bg-studio-panel px-2 py-1 text-[11px] text-zinc-200"
                       >
                         {FRENCH_EDGE_VOICES.map((v) => (
                           <option key={v.id} value={v.id}>
@@ -607,7 +648,7 @@ export function CharactersStageView({
                 </span>
               )}
             </div>
-            <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl border border-studio-border bg-zinc-950">
+            <div className="relative mx-auto aspect-[9/16] w-full max-w-[280px] overflow-hidden rounded-xl border border-studio-border bg-zinc-950 lg:max-w-none">
               {project.characterSheetImageKey ? (
                 <img
                   src={mediaUrl(project.characterSheetImageKey)}
@@ -642,12 +683,12 @@ export function CharactersStageView({
               Format <strong>Portraits Individuels</strong> · Style actif :{' '}
               <strong className="text-fuchsia-300">{activeStyle.name}</strong>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
               <button
                 type="button"
                 disabled={busy || isProposing}
                 onClick={handleProposeCharacters}
-                className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50 sm:w-auto"
               >
                 {isProposing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                 {project.characters.length > 0
@@ -660,19 +701,31 @@ export function CharactersStageView({
                   <button
                     type="button"
                     onClick={() => setShowAddForm((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-studio-border bg-studio-card px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-fuchsia-500"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-studio-border bg-studio-card px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-fuchsia-500 sm:w-auto"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Ajouter un personnage
                   </button>
                   <button
                     type="button"
-                    disabled={busy || isProposing || selectedCount === 0}
+                    disabled={
+                      busy ||
+                      isProposing ||
+                      selectedCount === 0 ||
+                      selectedWithImageCount < selectedCount
+                    }
                     onClick={handleValidateStage}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-45"
+                    title={
+                      selectedWithImageCount < selectedCount
+                        ? 'Générez d’abord les portraits des personnages sélectionnés avant de valider.'
+                        : undefined
+                    }
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
                   >
                     <Users className="h-4 w-4" />
-                    Valider le casting ({selectedCount} persos) → Scènes
+                    {selectedWithImageCount < selectedCount
+                      ? `Générez d’abord les portraits (${selectedWithImageCount}/${selectedCount})`
+                      : `Valider le casting (${selectedCount} persos) → Scènes`}
                   </button>
                 </>
               )}
@@ -740,12 +793,12 @@ export function CharactersStageView({
                       : 'border-studio-border hover:border-violet-500/50'
                   }`}
                 >
-                  <div className="relative aspect-[9/16] max-h-[360px] w-full bg-zinc-950">
+                  <div className="relative aspect-[9/16] max-h-[480px] w-full bg-zinc-950">
                     {char.imageKey ? (
                       <img
                         src={mediaUrl(char.imageKey)}
                         alt={char.name}
-                        className="h-full w-full object-cover"
+                        className="h-full w-full object-contain"
                       />
                     ) : (
                       <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-xs text-zinc-400">

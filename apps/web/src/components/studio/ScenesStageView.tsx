@@ -287,7 +287,7 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
             type="button"
             disabled={!allImagesReady || busy || generatingAny}
             onClick={handleValidateScenes}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
           >
             <CheckCircle2 className="h-4 w-4" />
             Valider toutes les scènes → Animation Vidéo

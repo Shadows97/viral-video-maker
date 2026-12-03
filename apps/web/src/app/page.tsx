@@ -55,7 +55,7 @@ export default function DashboardPage() {
         </div>
         <Link
           href="/new"
-          className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25 hover:bg-violet-500"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25 hover:bg-violet-500 sm:w-auto"
         >
           <PlusCircle className="h-4 w-4" />
           Nouveau projet / Veille IA

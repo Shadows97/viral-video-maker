@@ -176,11 +176,11 @@ Retourne STRICTEMENT un objet JSON au format exact :
   },
   "cast_plan": [
     {
-      "name": "Léa",
+      "name": "NomExactDuProtagoniste",
       "role": "Protagoniste",
-      "archetype": "Héroïne courageuse et expressive",
+      "archetype": "Héroïne / Héros courageux et expressif",
       "visual_description_en": "...",
-      "portrait_prompt_en": "Vertical 9:16 3D character reference portrait of ..., three-quarter view with 15% headroom above head/crown, neutral studio backdrop, no text",
+      "portrait_prompt_en": "Vertical 9:16 3D character reference portrait of ..., three-quarter view with 15-20% headroom above head/crown, neutral studio backdrop, no text",
       "consistency_tokens_en": "...",
       "voice_id": "fr-FR-EloiseNeural",
       "is_primary": true
@@ -190,16 +190,16 @@ Retourne STRICTEMENT un objet JSON au format exact :
     {
       "index": 1,
       "beat": "HOOK",
-      "narration_fr": "Il m'a tout pris... même mon dernier espoir !",
+      "narration_fr": "Réplique exacte prononcée à la 1re personne par le speaker...",
       "estimated_duration": 5.0,
-      "characters_in_scene": ["Léa"],
+      "characters_in_scene": ["NomExactDuProtagoniste"],
       "dialogues": [
-        { "speaker": "Léa", "line_fr": "Il m'a tout pris... même mon dernier espoir !", "emotion": "heartbroken tearful" }
+        { "speaker": "NomExactDuProtagoniste", "line_fr": "Réplique exacte prononcée à la 1re personne par le speaker...", "emotion": "heartbroken tearful" }
       ],
       "sfx_en": "Steady rain on cobblestones, distant city thunder",
       "continue_from_previous": false,
-      "image_prompt_en": "Vertical 9:16 eye-level medium shot with 15% headroom above her leafy crown: Lea (...) wearing (...) in a rainy night alley...",
-      "motion_prompt_en": "Slow subtle push-in keeping Lea's full head and expressive tearful face centered in frame as she speaks emotionally, raindrops falling down her cheeks, no camera cuts"
+      "image_prompt_en": "Vertical 9:16 eye-level medium shot with 15% headroom above head/crown: <NomExactDuProtagoniste> (...) wearing (...) in a rainy night street...",
+      "motion_prompt_en": "Slow subtle push-in keeping the character's full head and expressive face centered in frame as they speak emotionally, raindrops falling, no camera cuts"
     }
   ]
 }`;
@@ -223,19 +223,25 @@ Retourne STRICTEMENT un objet JSON au format exact :
       (isShort ? DEFAULT_MULTI_CHARACTER_SYSTEM_PROMPT : DEFAULT_CHARACTER_SYSTEM_PROMPT);
     const count = req.count ?? (isShort ? 4 : 3);
 
-    const styleDirectiveBlock = `MANDATORY CHARACTER ART STYLE (${stylePreset.name}):
+    const isFruitStyle = Boolean(req.characterStyleId?.startsWith('FRUITS_'));
+    const fruitRuleEn = isFruitStyle
+      ? '\n- CRITICAL FRUIT ANATOMY: Every single character MUST have unmistakable non-human organic fruit skin/rind/seeds/crown across their face and head (NEVER smooth human skin under a helmet — keep headwear/helmets open-faced or crown-shaped so their fruit head, stem/leaves, and textured fruit skin are 100% obvious).'
+      : '';
+
+    const styleDirectiveBlock = `MANDATORY CHARACTER ART STYLE (${stylePreset.id}):
 ${activeArtDirection}
-Rules:
-- ${stylePreset.rules.join('\n- ')}
-- Every character's portrait_prompt_en and consistency_tokens_en MUST strictly follow this exact art direction (skin texture, costumes, lighting, universe). Use plain ASCII names without accents in English prompts.`;
+Mandatory English Prompt Rules:
+- Write 100% of visual_description_en, portrait_prompt_en, and consistency_tokens_en in natural English ONLY (never include French words).
+- Adapt each character's role and clothing authentically into this chosen universe (do NOT carry over incompatible terrestrial/modern bible props or fabrics if the chosen style is fantasy, underwater, steampunk, anime, or stop-motion).${fruitRuleEn}
+- Every portrait_prompt_en MUST specify: "three-quarter or full-body vertical 9:16 portrait with 15-20% clear headroom above head/crown/hat so forehead and headwear are never cropped, neutral studio background, no text".
+- Give each character a unique signature accessory (never duplicate the exact same prop across two characters). Use plain ASCII names without accents in English prompts.`;
 
     const userPrompt = isShort
       ? `${styleDirectiveBlock}
 
 Titre de l'épisode : ${req.title}
-Objet fil rouge : ${req.signaturePropEn || 'Aucun'}
 Personnages mentionnés dans les scènes : ${req.expectedCharacterNames?.join(', ') || 'À déduire du script (2 à 4 personnages)'}
-Direction artistique (Visual Bible) :
+Contexte narratif (ignore tout style de la Visual Bible qui contredirait le style imposé ci-dessus) :
 ${JSON.stringify(req.visualBible, null, 2)}
 
 Script dialogué :
@@ -243,17 +249,17 @@ Script dialogué :
 ${req.fullScript}
 """
 
-Génère le CASTING COMPLET (${req.expectedCharacterNames?.length ? req.expectedCharacterNames.length : `3 à ${count}`} personnages distincts : 1 protagoniste is_primary=true + les personnages secondaires) TOUS dans le style visuel imposé ci-dessus.
+Génère le CASTING COMPLET (${req.expectedCharacterNames?.length ? req.expectedCharacterNames.length : `3 à ${count}`} personnages distincts : 1 protagoniste is_primary=true + les personnages secondaires) TOUS strictement dans le style visuel imposé ci-dessus.
 Format JSON strict :
 {
   "proposals": [
     {
       "name": "Nom exact utilisé dans le scénario",
       "role": "Protagoniste / Personnage secondaire",
-      "archetype": "Archétype visuel court",
-      "visual_description_en": "Description détaillée en anglais dans le style imposé",
-      "portrait_prompt_en": "Vertical 9:16 individual character portrait matching the mandatory style above, full or three-quarter body, expressive face, clean matching studio/world lighting, no text...",
-      "consistency_tokens_en": "Compact immutable character visual tokens in English",
+      "archetype": "Archétype visuel court (FR)",
+      "visual_description_en": "Detailed English visual description strictly in the mandatory style",
+      "portrait_prompt_en": "Vertical 9:16 individual character reference portrait matching the mandatory style above, three-quarter body view with 15-20% clear headroom above head/crown/hat, expressive face, clean neutral studio backdrop, no text...",
+      "consistency_tokens_en": "Compact immutable English character visual & outfit tokens",
       "voice_id": "fr-FR-EloiseNeural",
       "is_primary": true
     }
@@ -262,7 +268,7 @@ Format JSON strict :
       : `${styleDirectiveBlock}
 
 Titre de la vidéo : ${req.title}
-Direction artistique (Visual Bible) :
+Contexte Visual Bible :
 ${JSON.stringify(req.visualBible, null, 2)}
 
 Script complet :
@@ -277,10 +283,10 @@ Format JSON strict :
     {
       "name": "Prénom / surnom",
       "role": "Rôle dans l'histoire (ex: Explorateur, Enquêteur, Protagoniste)",
-      "archetype": "Archétype visuel court",
-      "visual_description_en": "Description détaillée en anglais",
-      "portrait_prompt_en": "Vertical 9:16 character portrait matching the mandatory style above, no text, ...",
-      "consistency_tokens_en": "Compact immutable character visual tokens in English",
+      "archetype": "Archétype visuel court (FR)",
+      "visual_description_en": "Detailed English description",
+      "portrait_prompt_en": "Vertical 9:16 character reference portrait matching the mandatory style above, three-quarter body view with 15-20% clear headroom above head/hat, neutral studio backdrop, no text...",
+      "consistency_tokens_en": "Compact immutable English character visual tokens",
       "voice_id": "fr-FR-HenriNeural",
       "is_primary": true
     }
@@ -330,19 +336,25 @@ Format JSON strict :
       ? 'Place all 3 to 5 characters standing side-by-side full-body in an epic wide cinematic lineup set directly inside their rich thematic world background (like a movie ensemble cast poster), vertical 9:16, no text.'
       : `Place all 3 to 5 characters in full-body front view with equal/clear proportions on a ${stylePreset.sheetBackgroundEn}, organized cleanly in 1 or 2 rows, no text, so every character is effortlessly reusable as a reference.`;
 
-    const systemPrompt = `You are a Master Character Sheet Prompt Engineer for vertical 9:16 animated & cinematic videos.
-Generate ONE single clean English image-generation prompt for a vertical 9:16 character reference sheet of 3 to 5 characters from the story, strictly embodying this chosen visual style:
+    const isSheetFruitStyle = Boolean(req.characterStyleId?.startsWith('FRUITS_'));
+    const sheetFruitRuleEn = isSheetFruitStyle
+      ? '\n- CRITICAL FRUIT ANATOMY: Every single character MUST have unmistakable non-human organic fruit skin/rind/seeds/leafy crown across their entire face and head (NEVER smooth human peach/apricot skin under a closed helmet — keep any headwear open-faced or crown-shaped so their fruit head and textured fruit skin are 100% obvious).'
+      : '';
 
-CHOSEN VISUAL STYLE (${stylePreset.name}):
+    const systemPrompt = `You are a Master Character Sheet Prompt Engineer for vertical 9:16 animated & cinematic videos.
+Generate ONE single clean 100% English image-generation prompt for a vertical 9:16 character reference sheet of 3 to 5 characters from the story, strictly embodying this chosen visual style:
+
+CHOSEN VISUAL STYLE (${stylePreset.id}):
 ${activeArtDirection}
 
-MANDATORY RULES:
+MANDATORY ENGLISH PROMPT RULES:
+- Write 100% in natural English ONLY (translate any French story details into English; NEVER output any French words or sentences).
 - ${backdropRule}
-- ${stylePreset.rules.join('\n- ')}
-- Describe each character cleanly by position from left to right (e.g. "On the far left, Lea: ... Next to her, Monsieur Ananas: ..."). Do NOT write "(1)", "(2)", "#1", or any numbers/labels so the image model never renders numbered badges or text on the image!
-- Ensure each character's outfit, social status, and accessories match their exact role in the script (e.g. humble protagonist vs wealthy benefactor vs antagonist) while respecting the chosen visual style's textures and aesthetic.
+- Frame all characters full-body from head to toe with generous breathing room: 15-20% empty headroom above heads/crowns, 10% floor margin below boots/feet, and 8% side margins on left and right edges so no arms, hats, or ankles are ever cropped.${sheetFruitRuleEn}
+- Describe each character cleanly by position from left to right (e.g. "On the far left, Clara: ... In the center, Victor: ... On the far right, Maxime: ..."). Do NOT write "(1)", "(2)", "#1", or any numbers/labels so the image model never renders numbered badges or text!
+- Adapt each character's role and social status from the script into authentic attire of the chosen universe (e.g. in underwater Atlantis or medieval fantasy, translate modern terrestrial clothes like flour aprons or tweed vests into matching world-authentic attire; give each character a distinct non-duplicated accessory).
 - Use ONLY plain ASCII letters in character names (no French accents: Cedric, Maitre Glacon, Lea, etc.).
-- End with: "Same characters and exact outfits must be reusable across all scenes, 15% headroom above heads/crowns, clear distinct silhouettes, sharp expressive faces, strictly no text, no numbers, no labels, no watermark."
+- End with: "Same characters and exact outfits must be reusable across all scenes, full-body head-to-toe framing with 15% headroom and side margins, clear distinct silhouettes, sharp expressive faces, strictly no text, no numbers, no labels, no watermark."
 Return STRICTLY valid JSON: { "prompt": "...", "character_names": ["Name1", "Name2", ...] }.`;
 
     const userPrompt = `Story Title: ${req.title}

@@ -266,29 +266,29 @@ export default function NewProjectPage() {
       </div>
 
       {/* Mode Switcher */}
-      <div className="flex gap-2">
+      <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
         <button
           type="button"
           onClick={() => setTab('research')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+          className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition sm:justify-start ${
             tab === 'research'
               ? 'bg-violet-600 text-white'
               : 'border border-studio-border bg-studio-panel text-zinc-400 hover:text-white'
           }`}
         >
-          <Globe2 className="h-4 w-4" />
+          <Globe2 className="h-4 w-4 shrink-0" />
           Veille Virale IA (Web + X)
         </button>
         <button
           type="button"
           onClick={() => setTab('manual')}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
+          className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition sm:justify-start ${
             tab === 'manual'
               ? 'bg-violet-600 text-white'
               : 'border border-studio-border bg-studio-panel text-zinc-400 hover:text-white'
           }`}
         >
-          <FileText className="h-4 w-4" />
+          <FileText className="h-4 w-4 shrink-0" />
           Import manuel (script / lien / idée)
         </button>
       </div>
@@ -375,7 +375,7 @@ export default function NewProjectPage() {
               <button
                 type="submit"
                 disabled={searching}
-                className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50 sm:w-auto"
               >
                 {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
                 {searching ? 'Veille Grok en cours...' : 'Rechercher des sujets viraux'}
@@ -510,7 +510,7 @@ export default function NewProjectPage() {
             <button
               type="submit"
               disabled={creating}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50 sm:w-auto"
             >
               {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
               Créer le projet & passer à l’étape 2 (Scénario)

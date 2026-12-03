@@ -192,8 +192,8 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
               </label>
             </div>
 
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="flex-1">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+              <label className="w-full sm:flex-1">
                 <span className="mb-1 block text-xs font-medium text-zinc-400">
                   Bandeau CTA fin d’épisode (haut du dernier plan, optionnel)
                 </span>
@@ -213,7 +213,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                   await handleSaveCta();
                   await handleRender();
                 }}
-                className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50 sm:w-auto"
               >
                 {isRendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                 {isRendering
@@ -226,7 +226,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
           </div>
 
           {/* Video Player */}
-          <div className="mx-auto w-[280px] overflow-hidden rounded-[24px] border-4 border-zinc-800 bg-black shadow-2xl">
+          <div className="mx-auto w-full max-w-[280px] overflow-hidden rounded-[24px] border-4 border-zinc-800 bg-black shadow-2xl">
             <div className="aspect-[9/16] w-full bg-zinc-950">
               {project.finalVideoKey ? (
                 <video

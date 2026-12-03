@@ -82,7 +82,10 @@ export class PipelineProcessors {
         await tx.project.update({
           where: { id: projectId },
           data: {
-            title: result.data.title_fr || project.title,
+            title:
+              !project.title?.trim() || project.title.trim().toLowerCase() === 'sans titre'
+                ? result.data.title_fr || project.title
+                : project.title,
             fullScript: result.data.full_voiceover_fr,
             wordCount: result.data.word_count,
             visualBible: result.data.visual_bible_en,
@@ -274,8 +277,9 @@ export class PipelineProcessors {
     try {
       const res = await imageProvider.generateImage(
         {
-          prompt: stripFrenchAccents(`${stylePrefix ? `Art Style: ${stylePrefix} ` : ''}${char.portraitPromptEn}`),
-          signaturePropEn: char.isPrimary ? project.signaturePropEn || undefined : undefined,
+          prompt: stripFrenchAccents(
+            `${stylePrefix ? `Art Style: ${stylePrefix} ` : ''}${char.portraitPromptEn}. Full or three-quarter reference portrait with 15-20% clear headroom above head/crown/hat, never crop face or forehead, clean neutral studio backdrop, no text.`,
+          ),
           aspectRatio: '9:16',
         },
         { apiKey, model: routing.image.model },

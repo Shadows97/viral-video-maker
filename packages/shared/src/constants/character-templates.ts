@@ -50,7 +50,7 @@ export const CHARACTER_STYLE_PRESETS: CharacterStylePreset[] = [
     previewImage: '/styles/fruits-steampunk.jpg',
     accentGradient: 'from-amber-500/30 to-rose-600/30',
     artDirectionEn:
-      'Ultra-detailed 3D animated fantasy cinema style (DreamWorks/Pixar realism), anthropomorphic fruit characters with hyper-realistic organic fruit-textured skin, expressive humanized faces (eyes, eyebrows, nose, mouth), intricate steampunk leather explorer/aviator/pirate outfits with brass goggles, embroidered botanical cloaks and belts, warm golden sunset sky lighting, crisp textures, no text.',
+      'Ultra-detailed 3D animated fantasy cinema style (DreamWorks/Pixar realism), anthropomorphic fruit characters preserving each character’s fruit species from the script (or distinct fruits like grapefruit, fuzzy kiwi, bumpy avocado, citrus if unspecified) with hyper-realistic organic fruit-textured skin, expressive humanized faces (eyes, eyebrows, nose, mouth), intricate steampunk leather explorer/aviator/pirate outfits with brass goggles, embroidered botanical cloaks and belts, warm golden sky lighting, crisp textures, no text.',
     rules: [
       'Peau organique texturée comme le fruit (ex. peau de kiwi poilue, agrume brillant, avocat bosselé, pêche veloutée) avec visage expressif obligatoire.',
       'Costumes steampunk / aventuriers détaillés (cuir usé, lunettes en laiton, capes brodées de feuilles, outils).',
@@ -68,9 +68,9 @@ export const CHARACTER_STYLE_PRESETS: CharacterStylePreset[] = [
     previewImage: '/styles/fruits-gatsby.jpg',
     accentGradient: 'from-yellow-500/30 to-red-700/30',
     artDirectionEn:
-      'Lavish 3D Pixar/Illumination animated cinema style, glamorous anthropomorphic fruit characters with glossy textured fruit skin (cherry, pear, green apple, orange, strawberry) and charismatic expressive faces, dressed in 1920s Art Deco Gatsby haute couture (beaded gold flapper dresses, feather headbands, tailored tuxedos, pinstripe mobster suits, red velvet bellhop uniforms), opulent warm chandelier lighting, rich gold and crimson palette, no text.',
+      'Lavish 3D Pixar/Illumination animated cinema style, glamorous anthropomorphic fruit characters preserving each character’s fruit species from the script (or distinct glossy fruits like cherry, pear, green apple, orange, strawberry if unspecified) and charismatic expressive faces, dressed in 1920s Art Deco Gatsby haute couture (beaded gold flapper dresses, feather headbands, tailored tuxedos, pinstripe suits, red velvet uniforms), opulent warm chandelier lighting, rich gold and crimson palette, no text.',
     rules: [
-      'Peau et tête clairement identifiables au fruit (cerise brillante, poire, pomme verte, orange texturée, fraise à pépins) avec tige/feuille signature.',
+      'Peau et tête clairement identifiables au fruit du personnage avec tige/feuille signature.',
       'Tenues Années Folles ultra-chic : paillettes dorées, smoking, chapeau/plumes, costume rayé.',
       'Éclairage chaud de gala / cabaret, expressions charismatiques et dramatiques, aucun texte.',
     ],
@@ -86,9 +86,9 @@ export const CHARACTER_STYLE_PRESETS: CharacterStylePreset[] = [
     previewImage: '/styles/fruits-dark-fantasy.jpg',
     accentGradient: 'from-purple-700/35 to-amber-700/30',
     artDirectionEn:
-      'Hyper-detailed dark fantasy 3D CGI cinematic style, epic anthropomorphic fruit warriors, archers, mages and squires with realistic organic fruit-textured skin (pomegranate seeds, spiky durian armor-skin, deep blueberry elf skin, wrinkled purple fig sage), ornate weathered steel medieval armor, embroidered velvet cloaks, botanical staffs and weapons, moody warm candlelight chiaroscuro, dramatic serious expressions, no text.',
+      'Hyper-detailed dark fantasy 3D CGI cinematic style, epic anthropomorphic fruit warriors, archers, mages and squires preserving each character’s fruit species from the script (or distinct fruits with pomegranate ruby seeds, spiky durian armor-skin, deep blueberry skin, wrinkled fig texture if unspecified), ornate weathered steel medieval armor, embroidered velvet cloaks, botanical staffs and weapons, moody warm candlelight chiaroscuro, dramatic expressive faces, no text.',
     rules: [
-      'Textures de fruits intégrées de façon épique (armure à épines de durian, peau rubis grenade, teint myrtille, capuche figue).',
+      'Textures de fruits intégrées de façon épique à l’anatomie du personnage.',
       'Armures médiévales gravées, capes brodées, accessoires de quête (épée, arc, bâton magique).',
       'Contraste dramatique à la bougie, silhouettes imposantes et distinctes, aucun texte.',
     ],
@@ -104,9 +104,9 @@ export const CHARACTER_STYLE_PRESETS: CharacterStylePreset[] = [
     previewImage: '/styles/fruits-atlantis.jpg',
     accentGradient: 'from-cyan-500/30 to-fuchsia-600/30',
     artDirectionEn:
-      'Luminous 3D fantasy cinema style, regal underwater anthropomorphic fruit characters (mangosteen queen, lychee-coral knight, vibrant magenta dragonfruit siren, starfruit lord, fuzzy rambutan child) with iridescent fruit-textured skin, pearlescent seashell armor, flowing translucent silk fins and pearl jewelry, bioluminescent turquoise and magenta aquatic light rays, ultra-crisp 3D rendering, no text.',
+      'Luminous 3D fantasy cinema style, regal underwater anthropomorphic fruit characters preserving each character’s fruit species from the script (or exotic bioluminescent fruits like mangosteen, lychee, magenta dragonfruit, starfruit, rambutan if unspecified) with iridescent fruit-textured skin, pearlescent seashell armor, flowing translucent silk fins and pearl jewelry, bioluminescent turquoise and magenta aquatic light rays, ultra-crisp 3D rendering, no text.',
     rules: [
-      'Peaux de fruits exotiques lumineuses (pitaya rose moucheté, carambole étoilée, mangoustan violet, ramboutan chevelu).',
+      'Peaux de fruits lumineuses et texturées fidèles à chaque personnage.',
       'Armures de nacre, perles, coraux et voiles translucides irisés.',
       'Palette turquoise bioluminescente + touches rose/or, visages expressifs nets, aucun texte.',
     ],
@@ -122,11 +122,11 @@ export const CHARACTER_STYLE_PRESETS: CharacterStylePreset[] = [
     previewImage: '/styles/fruits-ice-kingdom.jpg',
     accentGradient: 'from-sky-400/30 to-indigo-700/30',
     artDirectionEn:
-      'High-budget 3D Disney/Pixar winter fantasy cinema style, royal frosted anthropomorphic fruit characters (cranberry queen, armored blackberry guard, translucent ice-crystal snow-fruit empress, pomegranate prince, cozy blueberry child in knit beanie) with frosted sparkling fruit skin, fur-trimmed velvet robes, crystalline silver armor and snowflake crowns, glacier blue and aurora emerald lighting with warm crimson/amber accents, no text.',
+      'High-budget 3D Disney/Pixar winter fantasy cinema style, royal frosted anthropomorphic fruit characters preserving each character’s fruit species from the script (or winter fruits like frosted berries, blackberry, crystalline snow-fruit, pomegranate, blueberry if unspecified) with frosted sparkling fruit skin, fur-trimmed velvet robes, crystalline silver armor and snowflake crowns, glacier blue and aurora emerald lighting with warm crimson/amber accents, no text.',
     rules: [
-      'Peaux fruitées givrées ou cristallines (baies rouges givrées, mûre sombre, fruit de cristal glacé, myrtille bleue).',
+      'Peaux fruitées givrées ou cristallines fidèles à l’espèce de chaque personnage.',
       'Manteaux brodés bordés de fourrure, armures de glace argentée, couronnes de givre, bonnets en laine.',
-      'Palette bleu glacier / blanc givré avec accent chaud ciblé sur le personnage clé, aucun texte.',
+      'Palette bleu glacier / blanc givré avec accent chaud ciblé sur le protagoniste, aucun texte.',
     ],
     sheetBackgroundEn: 'plain light grey studio background',
   },
@@ -139,7 +139,7 @@ export const CHARACTER_STYLE_PRESETS: CharacterStylePreset[] = [
       'Style Pixar 3D mignon et très expressif (façon Les Fruits du Drame / Livraison) : grands yeux, textures fruitées nettes, 1 couleur d’accent chaude.',
     accentGradient: 'from-pink-500/30 to-orange-500/30',
     artDirectionEn:
-      'Pixar-style 3D animation, cute but highly expressive anthropomorphic fruit and food characters, bumpy/fuzzy/glossy organic fruit skin (never human skin, never bald), big expressive eyes and eyebrows, charming everyday outfits and distinctive signature accessories, clean studio lighting with one warm accent color reserved for the key troublemaker character, sharp vibrant rendering, no text.',
+      'Pixar-style 3D animation, cute and highly expressive anthropomorphic fruit and food characters preserving each character’s exact fruit species, bumpy/fuzzy/glossy organic fruit skin (never human skin, never bald), big expressive eyes and eyebrows, charming everyday or story-matched outfits and distinctive signature accessories, clean studio lighting with one warm accent color reserved for the focal protagonist, sharp vibrant rendering, no text.',
     rules: [
       '3 à 5 personnages maximum, silhouette et accessoire distinctifs chacun.',
       'Visage très expressif (yeux, sourcils, bouche), peau texturée fruit (jamais de peau humaine).',
