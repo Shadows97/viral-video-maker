@@ -1,0 +1,183 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: virale-prod-postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-virale}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: ${POSTGRES_DB:-virale_db}
+    volumes:
+      - virale_postgres_data:/var/lib/postgresql/data
+    networks:
+      - virale-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-virale} -d ${POSTGRES_DB:-virale_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: virale-prod-redis
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - virale_redis_data:/data
+    networks:
+      - virale-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: virale-prod-minio
+    restart: unless-stopped
+    logging: *default-logging
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-viraleadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD required}
+      MINIO_BROWSER_REDIRECT_URL: https://${MINIO_DOMAIN:-viral-video-minio.derrick-dev.dev}
+    volumes:
+      - virale_minio_data:/data
+    networks:
+      - virale-internal
+      - traefik-public
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik-public"
+      - "traefik.http.routers.virale-minio.rule=Host(`${MINIO_DOMAIN:-viral-video-minio.derrick-dev.dev}`)"
+      - "traefik.http.routers.virale-minio.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.virale-minio.tls=true"
+      - "traefik.http.routers.virale-minio.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.services.virale-minio.loadbalancer.server.port=9001"
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: virale-prod-api
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-virale}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-virale_db}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-virale-media}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-viraleadmin}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY required}
+      API_PORT: 4000
+      MEDIA_RETENTION_DAYS: ${MEDIA_RETENTION_DAYS:-14}
+      XAI_BASE_URL: ${XAI_BASE_URL:-https://api.x.ai/v1}
+    networks:
+      - virale-internal
+      - traefik-public
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:4000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik-public"
+      - "traefik.http.routers.virale-api.rule=Host(`${API_DOMAIN:-viral-video-api.derrick-dev.dev}`)"
+      - "traefik.http.routers.virale-api.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.virale-api.tls=true"
+      - "traefik.http.routers.virale-api.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.services.virale-api.loadbalancer.server.port=4000"
+      # Low flush interval so Server-Sent Events (/api/projects/:id/events) stream without buffering
+      - "traefik.http.services.virale-api.loadbalancer.responseforwarding.flushinterval=100ms"
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    container_name: virale-prod-worker
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-virale}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-virale_db}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-virale-media}
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:-viraleadmin}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY required}
+      IMAGE_CONCURRENCY: ${IMAGE_CONCURRENCY:-3}
+      VIDEO_CONCURRENCY: ${VIDEO_CONCURRENCY:-2}
+      RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-1}
+      MEDIA_RETENTION_DAYS: ${MEDIA_RETENTION_DAYS:-14}
+      XAI_BASE_URL: ${XAI_BASE_URL:-https://api.x.ai/v1}
+    networks:
+      - virale-internal
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN:-viral-video-api.derrick-dev.dev}
+    container_name: virale-prod-web
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_URL: https://${API_DOMAIN:-viral-video-api.derrick-dev.dev}
+      INTERNAL_API_URL: http://api:4000
+      PORT: 3000
+    networks:
+      - virale-internal
+      - traefik-public
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik-public"
+      - "traefik.http.routers.virale-web.rule=Host(`${WEB_DOMAIN:-viral-video-maker.derrick-dev.dev}`)"
+      - "traefik.http.routers.virale-web.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.virale-web.tls=true"
+      - "traefik.http.routers.virale-web.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.services.virale-web.loadbalancer.server.port=3000"
+
+networks:
+  traefik-public:
+    external: true
+  virale-internal:
+    driver: bridge
+
+volumes:
+  virale_postgres_data:
+  virale_redis_data:
+  virale_minio_data:

@@ -78,3 +78,25 @@ docker compose down
 # Pour supprimer aussi les volumes (BDD + médias) :
 docker compose down -v
 ```
+
+---
+
+## Déploiement Production (Serveur avec Traefik sur `traefik-public`)
+
+Le fichier [`docker-compose.prod.yml`](./docker-compose.prod.yml) expose automatiquement les 3 services derrière votre Traefik existant (réseau externe `traefik-public`, TLS automatique) :
+- **Studio Web :** `https://viral-video-maker.derrick-dev.dev`
+- **API NestJS (REST + SSE) :** `https://viral-video-api.derrick-dev.dev`
+- **Console MinIO :** `https://viral-video-minio.derrick-dev.dev`
+
+### Déploiement complet en 1 commande (première installation)
+```bash
+git clone git@github.com:Shadows97/viral-video-maker.git && cd viral-video-maker && ./deploy.sh
+```
+`deploy.sh` vérifie `traefik-public`, génère automatiquement `.env.prod` avec des secrets aléatoires forts (PostgreSQL, MinIO, clé maître AES-256-GCM 64 hex), valide le compose, construit et démarre toute la stack.
+
+*(Si votre Traefik utilise un autre nom de `certresolver` que `letsencrypt`, ajustez `TRAEFIK_CERTRESOLVER` dans `.env.prod` puis relancez `./deploy.sh`.)*
+
+### Mise à jour ultérieure en 1 commande
+```bash
+./deploy.sh --pull
+```
