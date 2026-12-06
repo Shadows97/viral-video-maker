@@ -199,10 +199,10 @@ ${req.sourceContent}
           systemPrompt: DEFAULT_SCRIPT_DOCTOR_SYSTEM_PROMPT,
           userPrompt: `Format du projet : ${
             isShort
-              ? 'ANIMATED_SHORT (dialogues, 13 à 16 plans de 4.5 à 5.8 s chacun — NE JAMAIS appliquer la règle voix off 3.6-4.2 s !)'
+              ? 'ANIMATED_SHORT (dialogues vifs, 15 à 18 plans rapides de 4.0 à 4.5 s chacun, somme 66 à 74 s, ZÉRO scène muette, ZÉRO auto-narration "Alors je / Mais Nom", ZÉRO locked frame)'
               : 'FACELESS_NARRATION (voix off, 16 à 18 plans de 3.6 à 4.2 s chacun)'
           }
-Durée cumulée actuelle : ${currentTotalSec.toFixed(1)} s (OBLIGATOIRE >= 63 s : si < 63 s, AJOUTE des scènes et ajuste les durées dialogue à 5.0-5.8 s)
+Durée cumulée actuelle : ${currentTotalSec.toFixed(1)} s (OBLIGATOIRE >= 64 s : si < 64 s ou < 15 plans, AJOUTE des scènes dynamiques !)
 
 Source / Synopsis original :
 """
@@ -254,15 +254,15 @@ ${JSON.stringify(parsed, null, 2)}`,
 
     if (isShort && parsed.scenes.length >= 11) {
       let totalSec = parsed.scenes.reduce((acc, s) => acc + Math.max(2, s.estimated_duration || 4), 0);
-      if (totalSec < 63) {
-        const deficit = 63.5 - totalSec;
+      if (totalSec < 64) {
+        const deficit = 64.5 - totalSec;
         const adjustable = parsed.scenes.filter((s) => (s.estimated_duration || 4) < 5.9);
         if (adjustable.length > 0) {
           const boost = deficit / adjustable.length;
           parsed = {
             ...parsed,
             scenes: parsed.scenes.map((s) => {
-              const cur = s.estimated_duration || 4.5;
+              const cur = s.estimated_duration || 4.3;
               if (cur >= 5.9) return s;
               const next = Math.min(6.0, Math.round((cur + boost) * 10) / 10);
               return { ...s, estimated_duration: next };
@@ -273,7 +273,7 @@ ${JSON.stringify(parsed, null, 2)}`,
           doctorChanges.push({
             sceneIndex: 0,
             field: 'estimated_duration',
-            summary: `Ajustement automatique de la durée totale à ${totalSec.toFixed(1)}s (>= 63s TikTok).`,
+            summary: `Ajustement automatique de la durée totale à ${totalSec.toFixed(1)}s (>= 64s TikTok).`,
           });
         }
       }
@@ -383,13 +383,14 @@ Retourne STRICTEMENT un objet JSON au format exact :
 
     return `Titre / Concept de départ : ${req.decisionSheet?.selected_title || req.title || 'Court-métrage 3D viral'}${req.episodeNumber && req.episodeNumber > 1 ? ` (Partie ${req.episodeNumber})` : ''}
 Style visuel souhaité : ${req.visualStyleHint || 'Animation 3D expressive 9:16'}
-Durée cible OBLIGATOIRE (> 60 s pour monétisation TikTok) : 12 à 16 plans de 4.0 à 6.0 secondes (somme 63 à 72 secondes, jamais > 6.0 s par plan).${nicheBlock}${formulaBlock}${twistBlock}${mechanicBlock}${partOneBlock}${sequelBlock}${sheetBlock}
+Durée cible OBLIGATOIRE (> 60 s pour monétisation TikTok) : 15 à 18 plans nerveux de 4.0 à 4.5 secondes (somme 66 à 74 secondes, JAMAIS moins de 15 plans).${nicheBlock}${formulaBlock}${twistBlock}${mechanicBlock}${partOneBlock}${sequelBlock}${sheetBlock}
 Règles critiques de découpage :
 - Cadrages "shot_type" alternés à chaque plan ("MCU_SPEAKER", "TWO_SHOT", "WIDE_ESTABLISHING", "ACTION_INSERT", max 2 inserts).
-- Chaque plan a une action physique lisible (jamais deux bustes figés) + contraste chaud/froid et un élément en mouvement dans le décor (vapeur, pluie, étincelles, poussière).
-- Plan court de réaction en gros plan (MCU_SPEAKER, 3.5-4.5 s) juste après REHOOK_TWIST / CLIMAX (et avant le CTA Partie 2).${adventureNote}
-- 1 SEUL locuteur par plan (6 à 12 mots, <= 2.2 mots/s).
+- ZÉRO scène muette : chaque plan contient 1 réplique vive (7 à 12 mots, 1 seul locuteur). ZÉRO auto-narration robotique (« Alors je... », « Mais Prénom... », description évidente) : uniquement des cris, ordres, menaces ou accusations directs !
+- Chaque "motion_prompt_en" décrit une caméra DYNAMIQUE + action physique vigoureuse + physique réelle du décor qui bouge/casse (planches brisées qui tombent, glace qui éclate). INTERDIT : "locked frame", "static".${adventureNote}
+- Plan court de réaction en gros plan (MCU_SPEAKER, 3.5-4.2 s) juste après REHOOK_TWIST / CLIMAX (et avant le CTA Partie 2).
 - VÉRIFICATION STRICTE DU SPEAKER : "speaker" est TOUJOURS celui qui dit "je/mon", JAMAIS la personne interpellée !
+- Aucun chronomètre flottant en coin d'écran dans les prompts d'image.
 - Utilise "transition_out": "FADE_BLACK" uniquement pour une ellipse réelle, sinon "CUT".
 - Répète "character_state_override_en" sur TOUS les plans suivants dès qu'un état physique/tenue change.
 

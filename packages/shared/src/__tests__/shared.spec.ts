@@ -227,7 +227,7 @@ describe('@virale/shared storyboard, routing & stage gates', () => {
 
   it('supports v4.1-cinematic-dynamics ADVENTURE_SURVIVAL, SMART_PHRASE subtitles, and reaction/motion lints', async () => {
     const { lintStoryboard } = await import('../validation/storyboard-lint');
-    expect(PROMPT_ENGINE_VERSION).toBe('v4.1.1-e2e-hardened');
+    expect(PROMPT_ENGINE_VERSION).toBe('v4.2-kinetic-cinema');
     expect(ViralFormulaEnum.parse('ADVENTURE_SURVIVAL')).toBe('ADVENTURE_SURVIVAL');
     expect(VIRAL_FORMULA_PRESETS).toHaveLength(5);
     const advPreset = VIRAL_FORMULA_PRESETS.find((f) => f.id === 'ADVENTURE_SURVIVAL');
@@ -293,5 +293,75 @@ describe('@virale/shared storyboard, routing & stage gates', () => {
     const codes = issues.map((i) => i.code);
     expect(codes).toContain('STATIC_MOTION_PROMPT');
     expect(codes).toContain('MISSING_REACTION_SHOT');
+
+    const v42Faulty = StructuredStoryboardSchema.parse({
+      title_fr: 'Le pont',
+      visual_bible_en: {
+        art_style: '3D Pixar',
+        color_palette: 'Warm vs cool',
+        lighting: 'Cinematic',
+        character_sheet: 'Lio and Kael',
+        environment_rules: 'Frozen bridge',
+      },
+      cast_plan: [
+        {
+          name: 'Lio',
+          role: 'Hero',
+          visual_description_en: 'Boy with coat',
+          portrait_prompt_en: 'Portrait',
+          consistency_tokens_en: 'blue coat',
+        },
+      ],
+      scenes: [
+        {
+          index: 1,
+          beat: 'HOOK',
+          shot_type: 'WIDE_ESTABLISHING',
+          narration_fr: 'Alors je saute sur le pont !',
+          estimated_duration: 4.2,
+          image_prompt_en: 'Lio jumping',
+          motion_prompt_en: 'Dynamic tracking shot as planks crack',
+          characters_in_scene: ['Lio'],
+          dialogues: [{ speaker: 'Lio', line_fr: 'Alors je saute sur le pont !', emotion: 'urgent' }],
+        },
+        {
+          index: 2,
+          beat: 'TENSION',
+          shot_type: 'ACTION_INSERT',
+          narration_fr: '',
+          estimated_duration: 4.2,
+          image_prompt_en: 'Empty planks snapping',
+          motion_prompt_en: 'Dynamic camera follows snapping planks',
+          characters_in_scene: ['Lio'],
+          dialogues: [],
+        },
+        {
+          index: 3,
+          beat: 'CLIMAX',
+          shot_type: 'MCU_SPEAKER',
+          narration_fr: 'Tu viens avec moi ?',
+          estimated_duration: 4.2,
+          image_prompt_en: 'Lio shocked face',
+          motion_prompt_en: 'Urgent push-in on shocked face',
+          characters_in_scene: ['Lio'],
+          dialogues: [{ speaker: 'Lio', line_fr: 'Tu viens avec moi ?', emotion: 'shocked' }],
+        },
+        {
+          index: 4,
+          beat: 'CLIFFHANGER',
+          shot_type: 'TWO_SHOT',
+          narration_fr: 'Va-t-il tenir ?',
+          estimated_duration: 4.2,
+          image_prompt_en: 'Bridge collapsing behind them',
+          motion_prompt_en: 'Dramatic pull-back as bridge collapses',
+          characters_in_scene: ['Lio'],
+          dialogues: [{ speaker: 'Lio', line_fr: 'Va-t-il tenir ?', emotion: 'shocked' }],
+        },
+      ],
+    });
+    const v42Codes = lintStoryboard(v42Faulty).map((i) => i.code);
+    expect(v42Codes).toContain('TOO_FEW_SCENES_FOR_PACING');
+    expect(v42Codes).toContain('ROBOTIC_NARRATION_DIALOGUE');
+    expect(v42Codes).toContain('EMPTY_DIALOGUE_SCENE');
   });
 });

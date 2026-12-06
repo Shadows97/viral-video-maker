@@ -37,67 +37,98 @@ export class XaiVideoProvider implements IVideoProvider {
     const duration = Math.max(3, Math.min(Math.round(req.durationSec || 5), 12));
 
     const dataUrl = `data:${req.imageMimeType || 'image/png'};base64,${req.imageBuffer.toString('base64')}`;
-    const finalPrompt = this.buildVideoPrompt(req);
 
     console.log(
       `[xAI Video] Submitting scene=${req.sceneIndex ?? '?'} model=${model} duration=${duration}s nativeAudio=${Boolean(req.generateNativeAudio)}`,
     );
 
-    const submitRes = await xaiFetchJson<VideoSubmitResponse>(
-      `${baseUrl}/videos/generations`,
-      ctx.apiKey,
-      {
-        method: 'POST',
-        body: {
-          model,
-          prompt: finalPrompt,
-          image: { url: dataUrl },
-          duration,
-          aspect_ratio: req.aspectRatio || '9:16',
-          resolution: req.resolution === '480p' ? '480p' : '720p',
-        },
-        timeoutMs: 60_000,
-        maxAttempts: 2,
-      },
-    );
-
-    const requestId = submitRes.request_id || submitRes.id;
-    if (!requestId) {
-      throw new Error('xAI Video API n’a pas retourné de request_id.');
-    }
-
     const maxWaitMs = 360_000;
     const pollIntervalMs = 4_000;
     let videoUrl: string | undefined;
     let finalDurationSec = duration;
+    let lastModerationErr: unknown;
 
-    while (Date.now() - startedAt < maxWaitMs) {
-      await new Promise((r) => setTimeout(r, pollIntervalMs));
-      const statusRes = await xaiFetchJson<VideoStatusResponse>(
-        `${baseUrl}/videos/${encodeURIComponent(requestId)}`,
-        ctx.apiKey,
-        { method: 'GET', timeoutMs: 30_000, maxAttempts: 2 },
-      );
+    for (let modAttempt = 0; modAttempt <= 2; modAttempt++) {
+      const promptForAttempt =
+        modAttempt === 0
+          ? this.buildVideoPrompt(req)
+          : this.buildModerationSafePrompt(req, modAttempt as 1 | 2);
 
-      const st = (statusRes.status || '').toLowerCase();
-      if (st === 'done' || st === 'completed' || st === 'succeeded') {
-        videoUrl = statusRes.video?.url || statusRes.url;
-        if (statusRes.video?.duration) {
-          finalDurationSec = statusRes.video.duration;
+      try {
+        const submitRes = await xaiFetchJson<VideoSubmitResponse>(
+          `${baseUrl}/videos/generations`,
+          ctx.apiKey,
+          {
+            method: 'POST',
+            body: {
+              model,
+              prompt: promptForAttempt,
+              image: { url: dataUrl },
+              duration,
+              aspect_ratio: req.aspectRatio || '9:16',
+              resolution: req.resolution === '480p' ? '480p' : '720p',
+            },
+            timeoutMs: 60_000,
+            maxAttempts: 2,
+          },
+        );
+
+        const requestId = submitRes.request_id || submitRes.id;
+        if (!requestId) {
+          throw new Error('xAI Video API n’a pas retourné de request_id.');
+        }
+
+        const attemptStart = Date.now();
+        videoUrl = undefined;
+        while (Date.now() - attemptStart < maxWaitMs) {
+          await new Promise((r) => setTimeout(r, pollIntervalMs));
+          const statusRes = await xaiFetchJson<VideoStatusResponse>(
+            `${baseUrl}/videos/${encodeURIComponent(requestId)}`,
+            ctx.apiKey,
+            { method: 'GET', timeoutMs: 30_000, maxAttempts: 2 },
+          );
+
+          const st = (statusRes.status || '').toLowerCase();
+          if (st === 'done' || st === 'completed' || st === 'succeeded') {
+            videoUrl = statusRes.video?.url || statusRes.url;
+            if (statusRes.video?.duration) {
+              finalDurationSec = statusRes.video.duration;
+            }
+            break;
+          }
+          if (st === 'failed' || st === 'error' || st === 'cancelled') {
+            const msg =
+              typeof statusRes.error === 'string'
+                ? statusRes.error
+                : statusRes.error?.message || 'Génération vidéo échouée';
+            throw new Error(`xAI Video échouée (${requestId}): ${msg}`);
+          }
+        }
+
+        if (!videoUrl) {
+          throw new Error(
+            `Timeout polling xAI Video (${requestId}) après ${Math.round(maxWaitMs / 1000)}s.`,
+          );
         }
         break;
-      }
-      if (st === 'failed' || st === 'error' || st === 'cancelled') {
-        const msg =
-          typeof statusRes.error === 'string'
-            ? statusRes.error
-            : statusRes.error?.message || 'Génération vidéo échouée';
-        throw new Error(`xAI Video échouée (${requestId}): ${msg}`);
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        const isModeration = /content-moderated|moderation/i.test(errMsg);
+        if (isModeration && modAttempt < 2) {
+          lastModerationErr = err;
+          console.warn(
+            `[xAI Video] Moderation hit on scene=${req.sceneIndex ?? '?'}, retrying with sanitized adventure prompt (${modAttempt + 1}/2)...`,
+          );
+          continue;
+        }
+        throw err;
       }
     }
 
     if (!videoUrl) {
-      throw new Error(`Timeout polling xAI Video (${requestId}) après ${Math.round(maxWaitMs / 1000)}s.`);
+      throw lastModerationErr instanceof Error
+        ? lastModerationErr
+        : new Error('xAI Video failed to produce a clip.');
     }
 
     const downloaded = await downloadBinary(videoUrl, 120_000);
@@ -121,25 +152,60 @@ export class XaiVideoProvider implements IVideoProvider {
 
   private sanitizeMotionPrompt(raw?: string): string {
     if (!raw?.trim()) {
-      return 'Slow subtle push-in keeping characters centered in eye-level framing, natural expressive facial acting';
+      return 'Dynamic tracking shot keeping characters readable while vigorously animating physical movement, snow, sparks, and expressive acting';
     }
     let cleaned = raw.trim();
-    // Neutralize destructive camera moves that decapitate characters or trigger mid-clip cuts/morphs in 5s I2V
+    // Neutralize destructive camera moves and passive "locked frame" phrasings in 4-5s I2V
     cleaned = cleaned
       .replace(/\b(fast\s+)?whip[\s-]*pan\b/gi, 'subtle focus shift keeping faces centered')
-      .replace(/\b(camera\s+)?(movement|moves?|panning|pans?)\s+from\s+outside\s+to\s+inside\b/gi, 'steady framing matching the starting image')
-      .replace(/\b(gentle\s+|fast\s+|smooth\s+)?camera\s+pan\s+from\s+[^,.]+?\s+to\s+the\s+[^,.]+/gi, 'steady medium framing keeping both faces and hands clearly visible')
-      .replace(/\bcamera\s+circling(\s+\w+)?\s+around\b/gi, 'gentle slow push-in toward')
-      .replace(/\b360[\s-]*degree\b/gi, 'subtle steady');
+      .replace(/\blocked[\s-]*frame\b/gi, 'energetic dynamic tracking camera keeping the action vivid')
+      .replace(/\b(camera\s+)?(movement|moves?|panning|pans?)\s+from\s+outside\s+to\s+inside\b/gi, 'dynamic tracking framing matching the starting image')
+      .replace(/\b(gentle\s+|fast\s+|smooth\s+)?camera\s+pan\s+from\s+[^,.]+?\s+to\s+the\s+[^,.]+/gi, 'dynamic medium tracking shot keeping both faces and action clearly visible')
+      .replace(/\bcamera\s+circling(\s+\w+)?\s+around\b/gi, 'urgent dynamic push-in toward')
+      .replace(/\b360[\s-]*degree\b/gi, 'energetic dynamic');
     return cleaned;
   }
 
-  private buildVideoPrompt(req: VideoRequest): string {
+  private sanitizeFamilyAdventureText(input: string, softenDialogue = false): string {
+    let out = input
+      .replace(/\b(burn\s+scars?|bleeding|blood|wounds?)\b/gi, 'stylized adventure marks')
+      .replace(/\b(violently\s+kill(ed|ing)?|kill(s|ed|ing)?|murder(ed|ing)?|slaughter|die\b|dying)\b/gi, 'dramatic animated peril')
+      .replace(/\b(terrified\s+child|screaming\s+in\s+terror)\b/gi, 'determined young hero in an exciting animated rescue')
+      .replace(/\b(weapons?|knives|knife|stab|shoot(ing)?)\b/gi, 'adventure chase');
+    if (softenDialogue) {
+      out = out
+        .replace(/\bmeurs\b/gi, 'tombes')
+        .replace(/\bmort\b/gi, 'chute')
+        .replace(/\btuer\b/gi, 'arrêter');
+    }
+    return out;
+  }
+
+  buildModerationSafePrompt(req: VideoRequest, attemptLevel: 1 | 2): string {
+    const safeMotion =
+      attemptLevel === 2
+        ? 'Energetic dynamic camera following fast animated physical motion, expressive cartoon facial reactions, falling snow and flying sparks, dramatic family-friendly Pixar adventure energy'
+        : this.sanitizeFamilyAdventureText(this.sanitizeMotionPrompt(req.motionPrompt));
+    const safeDialogues = (req.dialogues || []).map((d) => ({
+      ...d,
+      line_fr: this.sanitizeFamilyAdventureText(d.line_fr, attemptLevel === 2),
+      emotion: d.emotion === 'terrified' ? 'urgent' : d.emotion,
+    }));
+    const safeSfx = req.sfxEn ? this.sanitizeFamilyAdventureText(req.sfxEn) : undefined;
+    return this.buildVideoPrompt({
+      ...req,
+      motionPrompt: safeMotion,
+      dialogues: safeDialogues,
+      sfxEn: safeSfx,
+    });
+  }
+
+  buildVideoPrompt(req: VideoRequest): string {
     const cleanMotion = this.sanitizeMotionPrompt(req.motionPrompt);
     const stabilityHeader =
-      'Single continuous uncut vertical 9:16 shot starting seamlessly from the reference image. Keep every character’s exact face, anatomy, crown/hair, outfit colors, scale, and background architecture 100% consistent from start to finish — no camera cuts, no scene transitions, no morphing, no extra characters, keep all heads and faces fully inside the frame.';
+      'Single continuous uncut vertical 9:16 3D animated cinema shot starting seamlessly from the reference image. Preserve each character’s exact face and outfit identity while vigorously executing the physical action, body movement, and environmental physics described below (collapsing planks, breaking ice, falling debris, fast running, flying snow/sparks — NEVER freeze the action or keep props/structures artificially static). No camera cuts, no mid-clip scene transitions, no extra hallucinated characters, keep faces readable inside the frame.';
 
-    const actingCore = `Camera & acting: ${cleanMotion}. Lively full-body physical acting with clear exaggerated facial expressions readable on a small phone screen, clear eye contact and natural blinking, subtle living background motion.`;
+    const actingCore = `Kinetic camera & vigorous acting: ${cleanMotion}. Fast, energetic full-body movement and expressive cinematic facial acting from frame 1 to the end, dynamic wind/particles and real physical motion in the environment.`;
 
     if (!req.generateNativeAudio) {
       const sfxPart = req.sfxEn ? ` Subtle ambient sound: ${req.sfxEn}.` : '';

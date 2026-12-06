@@ -10,6 +10,7 @@ import { buildTikTokAssSubtitles } from '../providers/implementations/render/ass
 import { synthesizeMoodBgm } from '../providers/implementations/render/bgm-synthesizer';
 import { FfmpegKenBurnsVideoProvider } from '../providers/implementations/ffmpeg/ken-burns-video.provider';
 import { FfmpegRenderProvider } from '../providers/implementations/render/ffmpeg-render.provider';
+import { XaiVideoProvider } from '../providers/implementations/xai/xai-video.provider';
 import { detectInternalSceneCuts } from '../qa/clip-qa';
 import { HttpStatusError, withRetry } from '../utils/retry';
 
@@ -43,6 +44,38 @@ describe('ProviderRegistry & Retry Resilience', () => {
     expect(result).toBe('rendered-by-ffmpeg-ken-burns');
     expect(usedProvider).toBe('ffmpeg-ken-burns');
     expect(usedFallback).toBe(true);
+  });
+
+  it('unlocks kinetic physics in XaiVideoProvider prompts, strips locked frame, and sanitizes moderation words', () => {
+    const xaiVid = new XaiVideoProvider();
+    const prompt = xaiVid.buildVideoPrompt({
+      imageBuffer: Buffer.from(''),
+      imageMimeType: 'image/png',
+      motionPrompt: 'locked frame, wooden bridge planks collapse violently',
+      durationSec: 4,
+      aspectRatio: '9:16',
+      generateNativeAudio: true,
+      dialogues: [{ speaker: 'Lio', line_fr: 'Attrape ma main !', emotion: 'urgent' }],
+    });
+    expect(prompt).not.toContain('background architecture 100% consistent');
+    expect(prompt.toLowerCase()).not.toContain('locked frame');
+    expect(prompt).toContain('collapsing planks');
+    expect(prompt).toContain('NEVER freeze the action');
+
+    const modSafe = xaiVid.buildModerationSafePrompt(
+      {
+        imageBuffer: Buffer.from(''),
+        imageMimeType: 'image/png',
+        motionPrompt: 'boy with burn scar screams in terror as planks break',
+        durationSec: 4,
+        aspectRatio: '9:16',
+        generateNativeAudio: true,
+        dialogues: [{ speaker: 'Kael', line_fr: 'Cours ou tu meurs !', emotion: 'menacing' }],
+      },
+      2,
+    );
+    expect(modSafe.toLowerCase()).not.toContain('burn scar');
+    expect(modSafe.toLowerCase()).not.toContain('meurs');
   });
 });
 

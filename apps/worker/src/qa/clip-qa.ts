@@ -166,6 +166,7 @@ const VisionQaResponseSchema = z.object({
   framing_ok: z.coerce.number().min(0).max(10).default(8),
   unexpected_subtitles_or_gibberish_text: z.boolean().optional().default(false),
   extra_hallucinated_characters: z.boolean().optional().default(false),
+  motion_is_frozen_or_static: z.boolean().optional().default(false),
   overall_score: z.coerce.number().min(0).max(10).default(8),
   issues: z.array(z.string()).optional().default([]),
   retry_hint_en: z.string().optional().default(''),
@@ -270,7 +271,8 @@ Expected characters in frame: ${params.visibleCharacters.join(', ') || 'See Imag
 Active speaker(s): ${speakers}
 Intended motion: ${params.motionPrompt}
 
-Evaluate whether Images 2-4 stay faithful to Image 1 without severe character morphing, decapitated/cropped heads during speech, hallucinated extra characters, or unwanted burned-in subtitle/gibberish text overlays (legitimate French shop storefront signs already present in Image 1 are allowed!).
+Evaluate whether Images 2-4 stay faithful to Image 1 while actually executing the intended physical action.
+IMPORTANT SCORING RULE: Dynamic physical motion, strong pose changes, expressive changing facial emotions, and collapsing/moving scenery (breaking planks, flying ice/snow, running, leaping) matching the intended motion ARE EXPECTED AND GOOD — do NOT penalize normal animation movement! Only deduct points for severe face/identity morphing, decapitated/cropped heads, hallucinated extra characters, unwanted gibberish text overlays, or a frozen/static clip that fails to animate the intended action.
 Return JSON:
 {
   "identity_match": 0-10,
@@ -278,6 +280,7 @@ Return JSON:
   "framing_ok": 0-10,
   "unexpected_subtitles_or_gibberish_text": false,
   "extra_hallucinated_characters": false,
+  "motion_is_frozen_or_static": false,
   "overall_score": 0-10,
   "issues": ["short French description of any real visual defect"],
   "retry_hint_en": "short English prompt instruction to fix the defect if overall_score < 7"
@@ -305,6 +308,13 @@ Return JSON:
             if (v.extra_hallucinated_characters) {
               visionScore = Math.min(visionScore, 6.0);
               issues.push('Personnage supplémentaire non prévu apparu dans le plan');
+            }
+            if (v.motion_is_frozen_or_static) {
+              visionScore = Math.min(visionScore, 5.5);
+              issues.push('Clip trop figé ou action physique insuffisante');
+              if (!retryHintEn) {
+                retryHintEn = 'Ensure vigorous dynamic physical motion and environmental action from frame 1.';
+              }
             }
             for (const iss of v.issues) {
               if (iss.trim() && !issues.includes(iss.trim())) {

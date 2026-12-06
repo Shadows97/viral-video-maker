@@ -15,7 +15,10 @@ export type StoryboardIssueCode =
   | 'CONTAINS_PUIS_SEQUENCE'
   | 'MISSING_FINAL_QUESTION'
   | 'STATIC_MOTION_PROMPT'
-  | 'MISSING_REACTION_SHOT';
+  | 'MISSING_REACTION_SHOT'
+  | 'EMPTY_DIALOGUE_SCENE'
+  | 'ROBOTIC_NARRATION_DIALOGUE'
+  | 'TOO_FEW_SCENES_FOR_PACING';
 
 export interface StoryboardIssue {
   sceneIndex: number;
@@ -58,6 +61,16 @@ export function lintStoryboard(sb: StructuredStoryboard): StoryboardIssue[] {
       code: 'TOO_MANY_CHARACTERS',
       severity: 'warning',
       message: `${sb.cast_plan!.length} personnages dans le casting (3 maximum recommandés pour la clarté).`,
+    });
+  }
+
+  const isAnimatedDialogueShort = (sb.cast_plan?.length ?? 0) > 0;
+  if (isAnimatedDialogueShort && sb.scenes.length < 14) {
+    issues.push({
+      sceneIndex: 0,
+      code: 'TOO_FEW_SCENES_FOR_PACING',
+      severity: 'warning',
+      message: `${sb.scenes.length} scènes seulement — visez 15 à 18 plans dynamiques (4.0–4.5 s) pour un rythme nerveux >= 64 s.`,
     });
   }
 
@@ -158,6 +171,30 @@ export function lintStoryboard(sb: StructuredStoryboard): StoryboardIssue[] {
         ? activeDialogues.map((d) => d.line_fr).join(' ')
         : scene.narration_fr || '';
 
+    if (isAnimatedDialogueShort && activeDialogues.length === 0 && !spokenText.trim()) {
+      issues.push({
+        sceneIndex: scene.index,
+        code: 'EMPTY_DIALOGUE_SCENE',
+        severity: 'error',
+        message: 'Scène muette sans réplique : ajoutez un dialogue vif de 7 à 12 mots pour éviter un temps mort.',
+      });
+    }
+
+    if (
+      spokenText.trim() &&
+      (/^(alors\s+je\b|mais\s+[A-ZÉÈÊÎÔÙ][a-zéèêîôù]+\b)/i.test(spokenText.trim()) ||
+        /^(j['’]atteins\b|la\s+passerelle\s+craque\b|la\s+lanterne\s+tremble\b)/i.test(
+          spokenText.trim(),
+        ))
+    ) {
+      issues.push({
+        sceneIndex: scene.index,
+        code: 'ROBOTIC_NARRATION_DIALOGUE',
+        severity: 'warning',
+        message: `Réplique descriptive ou auto-narrée (« ${spokenText.trim()} ») : remplacez par une réplique directe et vivante.`,
+      });
+    }
+
     if (/\b(puis|et ensuite)\b/i.test(spokenText)) {
       issues.push({
         sceneIndex: scene.index,
@@ -247,12 +284,12 @@ export function lintStoryboard(sb: StructuredStoryboard): StoryboardIssue[] {
     }
   }
 
-  if (sb.scenes.length >= 8 && totalDuration < 58) {
+  if (sb.scenes.length >= 8 && totalDuration < 62) {
     issues.push({
       sceneIndex: 0,
       code: 'TOTAL_DURATION_UNDER_60S',
       severity: 'error',
-      message: `Durée cumulée (${totalDuration.toFixed(1)}s) inférieure au seuil de monétisation TikTok de 60 s.`,
+      message: `Durée cumulée (${totalDuration.toFixed(1)}s) inférieure au seuil de monétisation TikTok de 60 s (cible >= 64 s).`,
     });
   }
 

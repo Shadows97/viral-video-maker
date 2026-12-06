@@ -659,9 +659,32 @@ export class PipelineProcessors {
       if (useUnifiedSheet && project.characterSheetImageKey) {
         try {
           const sheetBuf = await this.storage.downloadBuffer(project.characterSheetImageKey);
+          const orderedSheetChars = project.characters.slice(0, 3);
+          const slotDesc =
+            orderedSheetChars.length > 0
+              ? orderedSheetChars
+                  .map((c, idx) => {
+                    const slot = idx === 0 ? 'Far left' : idx === 1 ? 'Center' : 'Far right';
+                    return `${slot} = "${c.name}" (${c.consistencyTokensEn})`;
+                  })
+                  .join('; ')
+              : 'characters standing left to right';
+          const requiredCharsText =
+            sceneCharNames.length > 0 ? sceneCharNames.join(', ') : 'only the scene characters';
+          const matchedChars =
+            sceneCharNames.length > 0
+              ? project.characters.filter((c) =>
+                  sceneCharNames.some(
+                    (name) => c.name.toLowerCase().includes(name) || name.includes(c.name.toLowerCase()),
+                  ),
+                )
+              : orderedSheetChars;
+          if (matchedChars.length > 0) {
+            combinedTokens = matchedChars.map((c) => `${c.name}: ${c.consistencyTokensEn}`).join(' | ');
+          }
+
           referenceImages.push({
-            label:
-              'Master Character Reference Sheet (strictly preserve each named character’s exact face, anatomy/fruit features, crown/hair, and signature outfit colors/design from this sheet)',
+            label: `Master Character Reference Sheet (3 positions left-to-right: ${slotDesc}). STRICTLY depict EVERY character listed for this scene (${requiredCharsText}) matching their exact slot face and outfit, and omit anyone not in this scene`,
             buffer: sheetBuf,
             mimeType: project.characterSheetImageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
           });
@@ -1167,7 +1190,7 @@ export class PipelineProcessors {
       : [];
     const targetDurationSec = scene.audioDurationMs
       ? Math.max(3, Math.min(8, Math.ceil(scene.audioDurationMs / 1000)))
-      : Math.max(3, Math.min(8, Math.round(scene.estimatedDurationSec || 5)));
+      : Math.max(3, Math.min(8, Math.round(scene.estimatedDurationSec || 4)));
 
     const speakerVocalProfiles: Record<string, string> = {};
     for (const c of project.characters) {
