@@ -13,7 +13,9 @@ export type StoryboardIssueCode =
   | 'TITLE_TOO_LONG'
   | 'TOO_MANY_CHARACTERS'
   | 'CONTAINS_PUIS_SEQUENCE'
-  | 'MISSING_FINAL_QUESTION';
+  | 'MISSING_FINAL_QUESTION'
+  | 'STATIC_MOTION_PROMPT'
+  | 'MISSING_REACTION_SHOT';
 
 export interface StoryboardIssue {
   sceneIndex: number;
@@ -186,6 +188,44 @@ export function lintStoryboard(sb: StructuredStoryboard): StoryboardIssue[] {
         severity: 'error',
         message: `Mouvement caméra interdit dans motion_prompt_en: "${scene.motion_prompt_en}".`,
       });
+    }
+
+    const motionWords = motion.trim().split(/\s+/).filter(Boolean).length;
+    const hasKineticCue =
+      /\b(push|pull|pan|track|zoom|tilt|step|run|climb|fall|grab|hold|grip|turn|lean|reach|cry|shout|gasp|trembl|shiver|dodge|jump|walk|look|stare|smile|frown|nod|shake|hand|face|eye|act|react|gestur|move|motion|steady|locked|slow|subtle|breath|blink)\b/.test(
+        motion,
+      );
+    if (motionWords < 5 || !hasKineticCue) {
+      issues.push({
+        sceneIndex: scene.index,
+        code: 'STATIC_MOTION_PROMPT',
+        severity: 'warning',
+        message: `motion_prompt_en trop court ou trop statique (« ${scene.motion_prompt_en} ») — décrivez une action physique visible.`,
+      });
+    }
+  }
+
+  if (sb.scenes.length >= 10) {
+    let twistIdx = -1;
+    for (let i = 0; i < sb.scenes.length - 1; i++) {
+      if (sb.scenes[i].beat === 'REHOOK_TWIST' || sb.scenes[i].beat === 'CLIMAX') {
+        twistIdx = i;
+      }
+    }
+    if (twistIdx >= 0) {
+      const followUps = sb.scenes.slice(twistIdx + 1, twistIdx + 3);
+      const hasReaction = followUps.some(
+        (s) => s.shot_type === 'MCU_SPEAKER' || (s.estimated_duration || 5) <= 4.5,
+      );
+      if (!hasReaction) {
+        issues.push({
+          sceneIndex: sb.scenes[twistIdx].index,
+          code: 'MISSING_REACTION_SHOT',
+          severity: 'warning',
+          message:
+            'Ajoutez un plan court de réaction en gros plan (MCU_SPEAKER, <= 4,5 s) juste après le rebondissement principal.',
+        });
+      }
     }
   }
 

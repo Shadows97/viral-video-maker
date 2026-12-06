@@ -86,6 +86,88 @@ export function mergeFrenchPunctuationTokens(rawWords: WordTimestamp[]): WordTim
   return merged;
 }
 
+const FRENCH_GLUE_WORDS = new Set([
+  'le', 'la', 'les', "l'", 'un', 'une', 'des', 'de', 'du', "d'", 'au', 'aux',
+  'a', 'à', 'en', 'dans', 'sur', 'sous', 'par', 'pour', 'avec', 'sans', 'chez', 'vers',
+  'je', 'tu', 'il', 'elle', 'on', 'nous', 'vous', 'ils', 'elles',
+  'mon', 'ma', 'mes', 'ton', 'ta', 'tes', 'son', 'sa', 'ses', 'notre', 'votre', 'leur', 'leurs',
+  'ce', 'cet', 'cette', 'ces', 'ne', "n'", 'et', 'ou', 'mais', 'donc', 'car', 'que', 'qui', 'dont', 'où', 'si',
+]);
+
+const FRENCH_KEYWORD_STEMS = new Set([
+  'jamais', 'rien', 'personne', 'stop', 'non', 'interdit', 'impossible', 'danger', 'vite',
+  'secret', 'secrets', 'trahi', 'trahie', 'trahison', 'mensonge', 'menti', 'preuve', 'preuves',
+  'million', 'millions', 'mille', 'seul', 'seule', 'mort', 'morte', 'feu', 'chute', 'tombe',
+  'peur', 'choc', 'verite', 'partie', 'piege', 'vole', 'volee', 'dehors', 'pardon',
+  'sauver', 'sauve', 'sauvee', 'cle', 'cles', 'argent', 'tresor', 'garde', 'attention', 'vrai',
+]);
+
+export function isFrenchGlueWord(raw: string): boolean {
+  const clean = raw
+    .toLowerCase()
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}'’]+$/gu, '')
+    .replace(/’/g, "'");
+  if (!clean) return false;
+  return FRENCH_GLUE_WORDS.has(clean) || /^(l|d|n|qu|j|c|s|m|t)'$/i.test(clean);
+}
+
+export function isFrenchKeyword(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (/[0-9€%!?]/.test(trimmed)) return true;
+  const asciiStem = trimmed
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  return FRENCH_KEYWORD_STEMS.has(asciiStem);
+}
+
+/**
+ * Groups words into readable phrase chunks (never splitting right after an article/preposition/clitic).
+ */
+export function groupWordsIntoSmartPhrases(
+  words: WordTimestamp[],
+  maxPerGroup = 4,
+): WordTimestamp[][] {
+  const safeMax = Math.max(2, Math.min(maxPerGroup, 6));
+  const groups: WordTimestamp[][] = [];
+  let current: WordTimestamp[] = [];
+
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    current.push(w);
+    const trimmed = w.word.trim();
+    const endsClause = /[.!?;:,…]$/.test(trimmed);
+    const hasNext = i + 1 < words.length;
+
+    if (endsClause && current.length >= 1) {
+      groups.push(current);
+      current = [];
+      continue;
+    }
+
+    if (current.length >= safeMax) {
+      if (isFrenchGlueWord(trimmed) && hasNext && current.length === safeMax) {
+        continue;
+      }
+      if (isFrenchGlueWord(trimmed) && hasNext && current.length > 2) {
+        const orphan = current.pop()!;
+        groups.push(current);
+        current = [orphan];
+      } else {
+        groups.push(current);
+        current = [];
+      }
+    }
+  }
+
+  if (current.length > 0) {
+    groups.push(current);
+  }
+  return groups;
+}
+
 export function buildTikTokAssSubtitles(
   rawWords: WordTimestamp[],
   styleInput?: Partial<SubtitleStyle>,
@@ -118,21 +200,29 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   const dialogues: string[] = [];
 
   if (words.length > 0) {
-    const groups: WordTimestamp[][] = [];
-    let current: WordTimestamp[] = [];
-    const maxPerGroup = Math.max(1, Math.min(style.wordsPerGroup || 1, 5));
+    const maxPerGroup = Math.max(1, Math.min(style.wordsPerGroup || 1, 6));
+    let groups: WordTimestamp[][];
 
-    for (const w of words) {
-      current.push(w);
-      const endsSentence = /[.!?;:]$/.test(w.word.trim());
-      if (current.length >= maxPerGroup || (endsSentence && current.length >= 2)) {
+    if (style.groupingMode === 'SMART_PHRASE' && maxPerGroup >= 2) {
+      groups = groupWordsIntoSmartPhrases(words, maxPerGroup);
+    } else {
+      groups = [];
+      let current: WordTimestamp[] = [];
+      const fixedMax = Math.min(maxPerGroup, 5);
+      for (const w of words) {
+        current.push(w);
+        const endsSentence = /[.!?;:]$/.test(w.word.trim());
+        if (current.length >= fixedMax || (endsSentence && current.length >= 2)) {
+          groups.push(current);
+          current = [];
+        }
+      }
+      if (current.length > 0) {
         groups.push(current);
-        current = [];
       }
     }
-    if (current.length > 0) {
-      groups.push(current);
-    }
+
+    const useKeywordHighlight = Boolean(style.keywordHighlight);
 
     for (const group of groups) {
       for (let activeIdx = 0; activeIdx < group.length; activeIdx++) {
@@ -147,11 +237,25 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         const rendered = group
           .map((token, idx) => {
             const display = escapeAssText(style.uppercase ? token.word.toUpperCase() : token.word);
-            // In 1-word punchy @dramafruit mode, render crisp white pop-scale without turning every word yellow;
-            // in multi-word karaoke mode, highlight the active word in yellow!
+            // In 1-word punchy @dramafruit mode, render crisp white pop-scale without turning every word yellow
             if (group.length === 1) {
               return `{\\fscx106\\fscy106}${display}`;
             }
+            if (useKeywordHighlight) {
+              const isKw = isFrenchKeyword(token.word);
+              const isActive = idx === activeIdx;
+              if (isKw && isActive) {
+                return `{\\c${highlightAss}\\fscx107\\fscy107}${display}{\\c${primaryAss}\\fscx100\\fscy100}`;
+              }
+              if (isKw) {
+                return `{\\c${highlightAss}}${display}{\\c${primaryAss}}`;
+              }
+              if (isActive) {
+                return `{\\fscx106\\fscy106}${display}{\\fscx100\\fscy100}`;
+              }
+              return display;
+            }
+            // In multi-word karaoke mode, highlight the active word in yellow
             if (idx === activeIdx) {
               return `{\\c${highlightAss}\\fscx108\\fscy108}${display}{\\c${primaryAss}\\fscx100\\fscy100}`;
             }

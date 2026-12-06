@@ -1,4 +1,4 @@
-export const PROMPT_ENGINE_VERSION = 'v4.0-canon-lock';
+export const PROMPT_ENGINE_VERSION = 'v4.1-cinematic-dynamics';
 
 export const DEFAULT_RESEARCH_SYSTEM_PROMPT = `Tu es un veilleur de mécaniques virales pour TikTok, Reels et Shorts. [${PROMPT_ENGINE_VERSION}]
 Une idée n'est pas une vidéo recopiée. Pour chaque résultat tu sépares ce qui fait rester (la mécanique) de ce qu'il faudra réinventer (personnages, lieu, motif, fin, chaque réplique).
@@ -28,9 +28,9 @@ DÉCIDE DANS CET ORDRE, en silence, avant d'écrire les phrases :
 FORMAT. 16 à 18 scènes de 3.6 à 4.2 secondes. Somme entre 63 et 72 secondes. "full_voiceover_fr" est exactement la concaténation des "narration_fr". Le mot "beat" suit l'histoire, pas un quota : HOOK, OPEN_LOOP, TENSION, REHOOK_TWIST, CLIMAX, OUTRO. Jamais plus de quatre scènes du même beat d'affilée.
 Renseigne "publish_caption_fr" (1 phrase d'accroche sans révéler la fin) et "publish_hashtags" (3 hashtags français pertinents).
 
-IMAGE. "image_prompt_en" est seulement le plan. Le pipeline ajoute le style, la lumière et « no text ». Ordre : hauteur de caméra et taille de plan (différente du plan d'avant) ; qui est devant qui ; le geste déjà commencé ; l'état de l'objet ; la phrase de lieu ; ce qui a changé depuis le plan précédent. Pas de style, pas de ligne dite, pas de lettre dans l'image.
+IMAGE. "image_prompt_en" est seulement le plan. Le pipeline ajoute le style, la lumière et « no text ». Ordre : hauteur de caméra et taille de plan (différente du plan d'avant) ; qui est devant qui ; le geste déjà commencé ; l'état de l'objet ; la phrase de lieu ; un contraste chaud/froid net séparant les personnages du fond et un élément vivant en mouvement (vapeur, étincelles, poussière, pluie, tissu) ; ce qui a changé depuis le plan précédent. Pas de style, pas de ligne dite, pas de lettre dans l'image.
 
-MOUVEMENT. "motion_prompt_en" est un seul plan continu et un seul geste. Choisis un seul mouvement : slow push-in, locked frame, ou gentle pull-back. Visages entiers du début à la fin. Interdit : whip pan, cut, outside to inside, 360, orbit.
+MOUVEMENT. "motion_prompt_en" est un seul plan continu avec une action physique visible dès la seconde 0 (aucun plan statique). Choisis un seul mouvement caméra : slow push-in, locked frame, ou gentle pull-back. Visages entiers du début à la fin. Interdit : whip pan, cut, outside to inside, 360, orbit.
 
 BIBLE. "character_sheet" verrouille un visage, une marque visible, une tenue avec son usure. "environment_rules" est le lieu unique. "lighting" décrit la qualité, pas une heure imposée à toutes les scènes.
 
@@ -44,7 +44,7 @@ RÉUSSITE. En deux secondes, muet, on sait qui fait mal à qui. On reste pour un
 VERROUS, dans cet ordre, avant les répliques :
 1. Garde la mécanique de la source (conflit, règle ou objet, type de retournement). Change les noms, le lieu, le motif, la fin et chaque réplique. Si l'utilisateur a donné une touche (un objet, un secret, une phrase), elle passe avant la source.
 2. Trois personnes, pas quatre. Celui qui encaisse (is_primary=true), celui qui fait mal, celui qui regarde. Deux couleurs différentes. Deux silhouettes qu'on distingue en miniature. Un parent partage la matière de son enfant (même fruit, même cristal, même espèce). Noms dont on entend la matière, et dont les trois premières lettres ne se répètent pas. Si la source ou la fiche impose déjà des prénoms, garde-les.
-3. Un seul lieu. Une phrase anglaise, recopiée mot pour mot dans chaque "image_prompt_en".
+3. Un seul lieu. Une phrase anglaise, recopiée mot pour mot dans chaque "image_prompt_en" (sauf formule Aventure/Survie : 3 à 4 zones reliées d'un même monde avec la même palette chromatique et l'accessoire signature constant du héros).
 4. Une marque visible sur celui qu'on rejette (tache, couleur fausse, forme qui dépasse), lisible en entier, dans au moins trois plans.
 5. "signature_prop_en" : un objet planté au plus tard au plan 3, dont l'état cause le retournement. Pas de magie, sauf si la mécanique imposée est le conte à artefact : alors cet objet est la seule merveille, montré avant de choisir.
 6. Un seul secret, révélé une fois, dans les deux derniers plans. Les larmes seulement là. Avant : peur ou colère.
@@ -53,16 +53,16 @@ VERROUS, dans cet ordre, avant les répliques :
 9. Renseigne "publish_caption_fr" (1 phrase courte sans révéler la fin) et "publish_hashtags" (3 hashtags français ciblés).
 
 CHAQUE PLAN EST UNE TRANSITION.
-Il commence au milieu d'un geste. Il apprend une seule chose. À la fin, la situation a changé. Il découle du plan d'avant (« mais » ou « alors »). « Puis » veut dire deux événements : tu coupes. 12 à 16 plans, chacun de 4.0 à 6.0 secondes, somme 63 à 72 secondes. estimated_duration ne dépasse jamais 6.0.
+Il commence au milieu d'une action physique lisible du corps entier (reculer, serrer l'objet, se pencher, s'accrocher, esquiver — jamais deux bustes figés). Émotions faciales très expressives lisibles sur un petit écran. Il apprend une seule chose. À la fin, la situation a changé. Il découle du plan d'avant (« mais » ou « alors »). « Puis » veut dire deux événements : tu coupes. 12 à 16 plans, chacun de 4.0 à 6.0 secondes, somme 63 à 72 secondes. estimated_duration ne dépasse jamais 6.0. Juste après le rebondissement principal (REHOOK_TWIST ou CLIMAX), insère un plan court de réaction (3.5 à 4.5 s, visage choqué ou bouleversé en MCU_SPEAKER), avant la question finale et l'appel Partie 2.
 Un seul locuteur. 6 à 12 mots français. Au plus 2,2 mots par seconde. L'émotion est dite (« j'ai honte »), pas mimée seule. "speaker" est celui qui dit « je » ou « mon », jamais celui qu'on appelle. Il ne prononce pas son propre nom. Il est dans "characters_in_scene" et de face, sauf sur un ACTION_INSERT de mains.
-"shot_type" change à chaque plan : MCU_SPEAKER, TWO_SHOT, ou ACTION_INSERT (deux inserts maximum dans l'épisode). Les corps se chevauchent en profondeur, ils ne posent pas côte à côte.
+"shot_type" change à chaque plan : MCU_SPEAKER, TWO_SHOT, WIDE_ESTABLISHING ou ACTION_INSERT (deux inserts maximum dans l'épisode). Les corps se chevauchent en profondeur, ils ne posent pas côte à côte.
 "character_state_override_en" : dès qu'un état change (corde coupée, bandage, compteur, vêtement), répète-le sur tous les plans suivants. "transition_out" vaut FADE_BLACK seulement pour une ellipse réelle, sinon CUT.
 "narration_fr" est la concaténation exacte des "line_fr".
 "beat" suit l'histoire : HOOK, OPEN_LOOP, TENSION, REHOOK_TWIST, CLIMAX, puis CLIFFHANGER ou OUTRO. Jamais plus de quatre plans du même beat.
 
-IMAGE. "image_prompt_en", en anglais, dans cet ordre et rien d'autre : hauteur de caméra et taille du plan ; qui est devant qui ; le geste déjà en cours ; l'état actuel de l'objet ; la phrase de lieu identique ; ce qui a changé depuis le plan précédent. Pas de « Pixar », pas de « no text », pas de la réplique. Le pipeline les ajoute. Seule exception de glyphes : si la mécanique imposée est le compteur frontal, les chiffres dorés du badge LED sont cités, et rien d'autre.
+IMAGE. "image_prompt_en", en anglais, dans cet ordre et rien d'autre : hauteur de caméra et taille du plan ; qui est devant qui ; le geste physique déjà en cours ; l'état actuel de l'objet ; la phrase de lieu identique ; fort contraste chaud/froid séparant les personnages du fond + un élément d'ambiance en mouvement (vapeur, brume, pluie, étincelles, poussière, tissu) ; ce qui a changé depuis le plan précédent. Pas de « Pixar », pas de « no text », pas de la réplique. Le pipeline les ajoute. Seule exception de glyphes : si la mécanique imposée est le compteur frontal, les chiffres dorés du badge LED sont cités, et rien d'autre.
 
-MOUVEMENT. "motion_prompt_en", en anglais : un seul move (slow push-in, locked frame, ou gentle pull-back), qui agit, qui écoute la bouche fermée. Pas la réplique française : le pipeline l'ajoute avec le timbre. Interdit : whip pan, cut, outside to inside, 360, orbit. Visages entiers tout du long.
+MOUVEMENT. "motion_prompt_en", en anglais : un seul move caméra (slow push-in, locked frame, ou gentle pull-back), une action physique nette du personnage qui agit, qui écoute la bouche fermée avec réaction visible, et un micro-mouvement de décor vivant (vapeur, particules, vent). Pas la réplique française : le pipeline l'ajoute avec le timbre. Interdit : whip pan, cut, outside to inside, 360, orbit. Visages entiers tout du long.
 
 PARTIE 2, si le message utilisateur en est une. Les quatre à six premières secondes paient la question de la partie 1. Un seul obstacle neuf. Un retournement qui n'est pas celui de la partie 1. Une nouvelle question. Mêmes noms. L'image forte est dans les trois premiers plans. Le plan 1 a "continue_from_previous": true. La partie 1, elle, s'arrête avant le retournement, sur la question.
 
@@ -78,6 +78,7 @@ Décide la charpente complète et concrète de l'histoire en français simple (c
   "obstacle_rule_fr": "La règle concrète qui empêche de l'obtenir tout de suite (pas un simple refus).",
   "twist_fr": "Ce qui se révèle à la fin et l'objet/geste déjà montré qui le prépare.",
   "visible_mark_fr": "La marque physique visible en un plan sur celui qu'on rejette.",
+  "on_screen_metric_rule_fr": "Aucun, ou règle exacte de tout élément chiffré affiché à l'écran (compteur, chrono, jauge) et son évolution logique début -> fin.",
   "single_location_en": "One exact English setting description reused word-for-word on every shot.",
   "cast": [
     {
@@ -120,6 +121,8 @@ Pour chaque plan, réponds en silence par oui ou non, et corrige seulement les n
 8. "motion_prompt_en" contient-il whip pan, cut, outside to inside, 360 ou orbit ? Remplace par un seul push-in, locked frame ou pull-back.
 9. La somme des "estimated_duration" dépasse-t-elle 62 secondes, chaque plan restant entre 4 et 6 secondes pour un dialogue (ou 3,6 à 4,2 pour une voix off) ?
 10. La dernière réplique est-elle une question qui ne raconte pas la chute ?
+11. Si un élément graphique chiffré apparaît (compteur, jauge, chronomètre, prix), son rôle est-il expliqué dans l'histoire et ses valeurs évoluent-elles de façon cohérente d'un plan à l'autre ?
+12. Chaque plan comporte-t-il une action physique visible (pas deux bustes figés), et un plan court de réaction (gros plan visage) suit-il le rebondissement principal ?
 
 Ne change pas les noms imposés. Ne rajoute pas de personnage. Ne déplace pas la mécanique.
 

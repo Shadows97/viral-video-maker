@@ -43,7 +43,7 @@ export interface CharacterStylePreset {
 }
 
 export interface ViralFormulaPreset {
-  id: 'CLASSIC_DRAMA' | 'FOREHEAD_COUNTER' | 'COMPLEX_TRANSFORMATION' | 'ENCHANTED_ROYAL_TEST';
+  id: 'CLASSIC_DRAMA' | 'FOREHEAD_COUNTER' | 'COMPLEX_TRANSFORMATION' | 'ENCHANTED_ROYAL_TEST' | 'ADVENTURE_SURVIVAL';
   name: string;
   badge: string;
   description: string;
@@ -87,6 +87,16 @@ export const VIRAL_FORMULA_PRESETS: ViralFormulaPreset[] = [
     recommendedStyleId: 'ELEMENTAL_ROYAL_3D',
     scriptDirectiveFr:
       'Conte. L’artefact est le seul prodige. On le voit rejeter l’arrogant avant de choisir l’autre. Il est montré avant de servir.',
+  },
+  {
+    id: 'ADVENTURE_SURVIVAL',
+    name: 'Aventure, Survie & Parcours',
+    badge: 'Action 3D',
+    description:
+      'Héros avec accessoire signature, danger dès la seconde 0, 3 à 4 zones d’obstacles croissants, faux espoir puis rebondissement choc.',
+    recommendedStyleId: 'PIXAR_HUMANS_3D',
+    scriptDirectiveFr:
+      'Aventure/Survie. Seconde 0 : danger physique immédiat (chute, poursuite, cri). Un héros unique avec un accessoire reconnaissable présent dans chaque plan. Progression à travers 3 à 4 zones reliées du même monde spectaculaire (grande verticalité, contraste lumières chaudes sur fond froid, éléments en mouvement). Escalade d’obstacles -> moment de faux espoir -> rebondissement visuel choc -> gros plan de visage sidéré -> question finale / appel Partie 2 uniquement après ce visage.',
   },
 ];
 

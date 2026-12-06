@@ -8,6 +8,8 @@ export const SubtitleStyleSchema = z.object({
   outlineColor: z.string().default('#000000'),
   outlineWidth: z.number().min(1).max(10).default(5),
   wordsPerGroup: z.number().int().min(1).max(6).default(1),
+  groupingMode: z.enum(['FIXED', 'SMART_PHRASE']).default('FIXED'),
+  keywordHighlight: z.boolean().default(false),
   marginV: z.number().int().min(180).max(1100).default(360),
   uppercase: z.boolean().default(true),
   ctaPosition: z.enum(['CENTER_END', 'TOP_SCENE']).default('CENTER_END'),

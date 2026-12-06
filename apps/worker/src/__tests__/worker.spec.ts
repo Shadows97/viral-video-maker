@@ -109,6 +109,41 @@ describe('ASS Dynamic Subtitles Builder', () => {
     expect(ass).not.toContain(',,! ');
     expect(ass).not.toContain('}! ');
   });
+
+  it('supports SMART_PHRASE grouping without orphan glue words, highlights keywords, and raises marginV to 420', () => {
+    const ass = buildTikTokAssSubtitles(
+      [
+        { word: 'Il', startMs: 0, endMs: 180 },
+        { word: 'a', startMs: 180, endMs: 320 },
+        { word: 'volé', startMs: 320, endMs: 650 },
+        { word: 'la', startMs: 650, endMs: 800 },
+        { word: 'valise', startMs: 800, endMs: 1200 },
+        { word: 'de', startMs: 1200, endMs: 1350 },
+        { word: '500', startMs: 1350, endMs: 1700 },
+        { word: '€', startMs: 1700, endMs: 1850 },
+        { word: '!', startMs: 1850, endMs: 1950 },
+        { word: 'Jamais', startMs: 2050, endMs: 2450 },
+        { word: 'je', startMs: 2450, endMs: 2600 },
+        { word: 'lâcherai.', startMs: 2600, endMs: 3100 },
+      ],
+      {
+        ...DEFAULT_SUBTITLE_STYLE,
+        wordsPerGroup: 4,
+        marginV: 420,
+        groupingMode: 'SMART_PHRASE',
+        keywordHighlight: true,
+        highlightColor: '#FFE600',
+        uppercase: true,
+      },
+    );
+
+    expect(ass).toContain(',420,1');
+    // Must not cut right after "LA" (absorbed "VALISE" into first phrase)
+    expect(ass).toContain('LA VALISE');
+    // Numeric & exclamation keywords receive yellow highlight color
+    expect(ass).toContain('{\\c&H0000E6FF');
+    expect(ass).toContain('JAMAIS');
+  });
 });
 
 describe('FFmpeg Ken Burns, Timeline Render & Thumbnail Overlay (Integration)', () => {
@@ -429,6 +464,15 @@ describe('FFmpeg Ken Burns, Timeline Render & Thumbnail Overlay (Integration)', 
       });
       expect(existsSync(trimSafeOut)).toBe(true);
       expect(trimSafeRes.data.durationMs).toBeGreaterThanOrEqual(3500);
+
+      // 10. Test dynamic tension BGM synthesis with beat cues (TENSION -> REHOOK_TWIST drop -> CLIMAX)
+      const dynamicBgmPath = await synthesizeMoodBgm(workDir, 18, 'SUSPENSE_PAD', {
+        tensionStartSec: 4,
+        twistSec: 12,
+        climaxSec: 14,
+      });
+      expect(existsSync(dynamicBgmPath)).toBe(true);
+      expect(statSync(dynamicBgmPath).size).toBeGreaterThan(100_000);
     } finally {
       rmSync(workDir, { recursive: true, force: true });
     }

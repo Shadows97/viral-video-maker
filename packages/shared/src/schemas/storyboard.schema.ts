@@ -49,6 +49,7 @@ export const ViralFormulaEnum = z.enum([
   'FOREHEAD_COUNTER',
   'COMPLEX_TRANSFORMATION',
   'ENCHANTED_ROYAL_TEST',
+  'ADVENTURE_SURVIVAL',
 ]);
 export type ViralFormula = z.infer<typeof ViralFormulaEnum>;
 
@@ -202,6 +203,7 @@ export const DecisionSheetSchema = z.object({
   obstacle_rule_fr: z.string().min(3),
   twist_fr: z.string().min(3),
   visible_mark_fr: z.string().optional().default(''),
+  on_screen_metric_rule_fr: z.string().optional().default(''),
   single_location_en: z.string().min(3),
   cast: z.array(DecisionSheetCastItemSchema).min(1).max(4).default([]),
   beats_outline: z.array(z.string().min(3)).min(3).max(20).default([]),

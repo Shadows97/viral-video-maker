@@ -139,7 +139,7 @@ export class XaiVideoProvider implements IVideoProvider {
     const stabilityHeader =
       'Single continuous uncut vertical 9:16 shot starting seamlessly from the reference image. Keep every character’s exact face, anatomy, crown/hair, outfit colors, scale, and background architecture 100% consistent from start to finish — no camera cuts, no scene transitions, no morphing, no extra characters, keep all heads and faces fully inside the frame.';
 
-    const actingCore = `Camera & acting: ${cleanMotion}. Smooth natural 3D/cinematic character acting, clear eye contact and natural blinking.`;
+    const actingCore = `Camera & acting: ${cleanMotion}. Lively full-body physical acting with clear exaggerated facial expressions readable on a small phone screen, clear eye contact and natural blinking, subtle living background motion.`;
 
     if (!req.generateNativeAudio) {
       const sfxPart = req.sfxEn ? ` Subtle ambient sound: ${req.sfxEn}.` : '';

@@ -389,6 +389,20 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
 
           <div>
             <span className="mb-1 block text-xs font-semibold text-zinc-400">
+              Compteur / élément chiffré à l’écran (facultatif — cohérence début → fin)
+            </span>
+            <input
+              value={sheetDraft.on_screen_metric_rule_fr || ''}
+              onChange={(e) =>
+                setSheetDraft((s) => (s ? { ...s, on_screen_metric_rule_fr: e.target.value } : s))
+              }
+              placeholder="Ex: Aucun, ou jauge de batterie passant de 80 % à 5 % à la fin"
+              className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-1.5 text-xs text-white"
+            />
+          </div>
+
+          <div>
+            <span className="mb-1 block text-xs font-semibold text-zinc-400">
               Fil de l’histoire (chaque ligne = une nouvelle étape avec « Alors / Mais »)
             </span>
             <textarea

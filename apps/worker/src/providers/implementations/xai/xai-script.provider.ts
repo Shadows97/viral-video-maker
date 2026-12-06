@@ -83,10 +83,15 @@ export class XaiScriptProvider implements IScriptProvider {
         ? `\nFORMAT PARTIE ${req.episodeNumber} (Suite) : structure en 4 temps : (1) 4-6 premières secondes payant la question précédente, (2) 1 obstacle neuf, (3) 1 retournement neuf, (4) nouvelle question. Contexte : ${req.previousEpisodeContext || ''}`
         : '';
 
+    const formulaExtra =
+      req.viralFormula === 'ADVENTURE_SURVIVAL'
+        ? `\nMODE AVENTURE/SURVIE : "single_location_en" peut décrire un même monde cohérent traversant 3 à 4 zones reliées (même palette chromatique chaud/froid), avec un accessoire signature constant tenu par le héros du début à la fin.`
+        : '';
+
     const userPrompt = `Titre / Idée de départ : ${req.title || 'Court-métrage viral'}
 Niche (${niche.labelFr}) : ${niche.promptInjectionFr}
 Sécurité légale : ${niche.safetyGuardEn}
-${formula ? `Formule (${formula.name}) : ${formula.scriptDirectiveFr}` : ''}${twistLine}${mechanicLine}${partLine}
+${formula ? `Formule (${formula.name}) : ${formula.scriptDirectiveFr}` : ''}${formulaExtra}${twistLine}${mechanicLine}${partLine}
 
 Matière source :
 """
@@ -333,11 +338,18 @@ Retourne STRICTEMENT un objet JSON au format exact :
       ? `\nFICHE DE DÉCISION VALIDÉE PAR L'UTILISATEUR (verrou absolu sur titre="${req.decisionSheet.selected_title}", 1re réplique="${req.decisionSheet.selected_opening_line}", lieu="${req.decisionSheet.single_location_en}", marque="${req.decisionSheet.visible_mark_fr}", casting, fil) :\n${JSON.stringify(req.decisionSheet, null, 2)}\n`
       : '';
 
+    const isAdventure = req.viralFormula === 'ADVENTURE_SURVIVAL';
+    const adventureNote = isAdventure
+      ? `\n- MODE AVENTURE/SURVIE : danger visible dès la seconde 0, héros avec son accessoire signature dans chaque plan, progression sur 3 à 4 zones reliées, moment de faux espoir puis rebondissement choc + gros plan sidéré avant la question finale.`
+      : '';
+
     return `Titre / Concept de départ : ${req.decisionSheet?.selected_title || req.title || 'Court-métrage 3D viral'}${req.episodeNumber && req.episodeNumber > 1 ? ` (Partie ${req.episodeNumber})` : ''}
 Style visuel souhaité : ${req.visualStyleHint || 'Animation 3D expressive 9:16'}
 Durée cible OBLIGATOIRE (> 60 s pour monétisation TikTok) : 12 à 16 plans de 4.0 à 6.0 secondes (somme 63 à 72 secondes, jamais > 6.0 s par plan).${nicheBlock}${formulaBlock}${twistBlock}${mechanicBlock}${partOneBlock}${sequelBlock}${sheetBlock}
 Règles critiques de découpage :
-- Cadrages "shot_type" alternés à chaque plan ("MCU_SPEAKER", "TWO_SHOT", "ACTION_INSERT", max 2 inserts).
+- Cadrages "shot_type" alternés à chaque plan ("MCU_SPEAKER", "TWO_SHOT", "WIDE_ESTABLISHING", "ACTION_INSERT", max 2 inserts).
+- Chaque plan a une action physique lisible (jamais deux bustes figés) + contraste chaud/froid et un élément en mouvement dans le décor (vapeur, pluie, étincelles, poussière).
+- Plan court de réaction en gros plan (MCU_SPEAKER, 3.5-4.5 s) juste après REHOOK_TWIST / CLIMAX (et avant le CTA Partie 2).${adventureNote}
 - 1 SEUL locuteur par plan (6 à 12 mots, <= 2.2 mots/s).
 - VÉRIFICATION STRICTE DU SPEAKER : "speaker" est TOUJOURS celui qui dit "je/mon", JAMAIS la personne interpellée !
 - Utilise "transition_out": "FADE_BLACK" uniquement pour une ellipse réelle, sinon "CUT".
@@ -363,7 +375,12 @@ Retourne STRICTEMENT un objet JSON au format exact :
     "color_palette": "Rich cinematic palette",
     "lighting": "Natural warm volumetric light",
     "character_sheet": "3 distinct characters max",
-    "environment_rules": "${req.decisionSheet?.single_location_en || 'Single consistent French location'}"
+    "environment_rules": "${
+      req.decisionSheet?.single_location_en ||
+      (isAdventure
+        ? 'One spectacular world across 3-4 connected zones with shared warm-vs-cool color mood'
+        : 'Single consistent French location')
+    }"
   },
   "cast_plan": [
     {

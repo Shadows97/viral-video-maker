@@ -17,7 +17,11 @@ import {
   EndingCtaBanner,
   mergeFrenchPunctuationTokens,
 } from './ass-subtitle.builder';
-import { synthesizeMoodBgm } from './bgm-synthesizer';
+import {
+  BgmTensionCues,
+  buildBgmTensionVolumeFilter,
+  synthesizeMoodBgm,
+} from './bgm-synthesizer';
 import { detectSpeechWindow } from '../../../qa/clip-qa';
 
 const execFileAsync = promisify(execFile);
@@ -196,6 +200,9 @@ export class FfmpegRenderProvider implements IRenderProvider {
     const globalWords: WordTimestamp[] = [];
     let cumulativeMs = 0;
     let lastSceneStartMs = 0;
+    let tensionStartSec: number | undefined;
+    let twistSec: number | undefined;
+    let climaxSec: number | undefined;
 
     // 0. Measure raw total duration & compute safe silence-trimming budget (never dropping below 61.5s monetization threshold)
     const MIN_MONETIZATION_MS = 61_500;
@@ -502,6 +509,17 @@ export class FfmpegRenderProvider implements IRenderProvider {
         lastSceneStartMs = cumulativeMs;
       }
 
+      const sceneStartSec = cumulativeMs / 1000;
+      if (scene.beat === 'TENSION' && tensionStartSec === undefined) {
+        tensionStartSec = sceneStartSec;
+      }
+      if (scene.beat === 'REHOOK_TWIST' && twistSec === undefined) {
+        twistSec = sceneStartSec;
+      }
+      if (scene.beat === 'CLIMAX' && climaxSec === undefined) {
+        climaxSec = sceneStartSec;
+      }
+
       for (const w of sceneWords) {
         globalWords.push({
           word: w.word,
@@ -551,20 +569,32 @@ export class FfmpegRenderProvider implements IRenderProvider {
     const assContent = buildTikTokAssSubtitles(globalWords, req.subtitleStyle, endingCta);
     writeFileSync(join(workDir, 'subtitles.ass'), assContent, 'utf8');
 
-    // 4. Prepare background music (uploaded track OR emotional harmonic score matching bgmMood)
+    // 4. Prepare background music (uploaded track OR emotional harmonic score with beat tension curve)
     const totalSec = Math.max(1, cumulativeMs / 1000);
-    let musicInput = req.musicPath;
-    if (!musicInput || !existsSync(musicInput)) {
-      musicInput = await synthesizeMoodBgm(workDir, totalSec, req.bgmMood || 'DRAMATIC_PIANO');
-    }
+    const tensionCues: BgmTensionCues | undefined =
+      tensionStartSec !== undefined || twistSec !== undefined || climaxSec !== undefined
+        ? {
+            tensionStartSec: tensionStartSec ?? Math.max(3, totalSec * 0.18),
+            twistSec,
+            climaxSec,
+          }
+        : undefined;
+
+    const usingSynthesizedBgm = !req.musicPath || !existsSync(req.musicPath);
+    const musicInput: string = usingSynthesizedBgm
+      ? await synthesizeMoodBgm(workDir, totalSec, req.bgmMood || 'DRAMATIC_PIANO', tensionCues)
+      : req.musicPath!;
 
     // 5. Final mix: burn ASS subtitles + duck music at musicVolumeDb under voice/dialogue
     const musicDb = req.musicVolumeDb ?? -18;
     const fadeOutStart = Math.max(0, totalSec - 1.5).toFixed(2);
+    const bgmVolumeFilter = usingSynthesizedBgm
+      ? `volume=${musicDb}dB`
+      : buildBgmTensionVolumeFilter(totalSec, musicDb, tensionCues);
     const filterComplex = [
       `[0:v]ass=subtitles.ass,format=yuv420p[vout]`,
       `[1:a]aresample=48000,volume=1.05[voice]`,
-      `[2:a]aresample=48000,volume=${musicDb}dB,afade=t=out:st=${fadeOutStart}:d=1.5[bgm]`,
+      `[2:a]aresample=48000,${bgmVolumeFilter},afade=t=out:st=${fadeOutStart}:d=1.5[bgm]`,
       `[voice][bgm]amix=inputs=2:duration=first:dropout_transition=2:normalize=0[aout]`,
     ].join(';');
 

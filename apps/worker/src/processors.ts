@@ -12,6 +12,7 @@ import {
   DialogueLine,
   getCharacterStylePreset,
   IVideoProvider,
+  NarrativeBeat,
   ProjectAudioMode,
   ProjectFormat,
   ReferenceImageInput,
@@ -1532,6 +1533,7 @@ export class PipelineProcessors {
 
         sceneInputs.push({
           order: scene.order,
+          beat: scene.beat as NarrativeBeat,
           videoPath,
           audioPath,
           audioDurationMs,

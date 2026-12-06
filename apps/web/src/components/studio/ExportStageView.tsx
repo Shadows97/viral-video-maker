@@ -48,6 +48,8 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
   const generatingThumbs = project.thumbnails.some((t) => t.status === 'GENERATING');
   const selectedThumb = project.thumbnails.find((t) => t.isSelected) || project.thumbnails[0];
   const activeWordsPerGroup = project.subtitleStyle?.wordsPerGroup ?? DEFAULT_SUBTITLE_STYLE.wordsPerGroup;
+  const activeGroupingMode =
+    project.subtitleStyle?.groupingMode ?? DEFAULT_SUBTITLE_STYLE.groupingMode;
   const durationOver60s = Boolean(project.finalDurationMs && project.finalDurationMs >= 60_000);
 
   async function handleToggleTrimSilences(trimSilences: boolean) {
@@ -89,12 +91,38 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
     await onRefresh();
   }
 
-  async function handleQuickSubtitlePreset(mode: 'ONE_WORD' | 'KARAOKE_3') {
+  async function handleQuickSubtitlePreset(mode: 'ONE_WORD' | 'SMART_PHRASE' | 'KARAOKE_3') {
     const base = project.subtitleStyle || DEFAULT_SUBTITLE_STYLE;
     const nextStyle =
       mode === 'ONE_WORD'
-        ? { ...base, wordsPerGroup: 1, marginV: 360, highlightColor: '#FFFFFF', ctaPosition: 'CENTER_END' }
-        : { ...base, wordsPerGroup: 3, marginV: 220, highlightColor: '#FFE600', ctaPosition: 'CENTER_END' };
+        ? {
+            ...base,
+            wordsPerGroup: 1,
+            marginV: 360,
+            groupingMode: 'FIXED',
+            keywordHighlight: false,
+            highlightColor: '#FFFFFF',
+            ctaPosition: 'CENTER_END',
+          }
+        : mode === 'SMART_PHRASE'
+          ? {
+              ...base,
+              wordsPerGroup: 4,
+              marginV: 420,
+              groupingMode: 'SMART_PHRASE',
+              keywordHighlight: true,
+              highlightColor: '#FFE600',
+              ctaPosition: 'CENTER_END',
+            }
+          : {
+              ...base,
+              wordsPerGroup: 3,
+              marginV: 380,
+              groupingMode: 'FIXED',
+              keywordHighlight: false,
+              highlightColor: '#FFE600',
+              ctaPosition: 'CENTER_END',
+            };
     await apiFetch(`/projects/${project.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ subtitleStyle: nextStyle }),
@@ -290,7 +318,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-studio-border bg-studio-bg/60 px-3 py-2 text-xs">
               <span className="font-medium text-zinc-300">Style des sous-titres :</span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => handleQuickSubtitlePreset('ONE_WORD')}
@@ -304,14 +332,25 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleQuickSubtitlePreset('KARAOKE_3')}
+                  onClick={() => handleQuickSubtitlePreset('SMART_PHRASE')}
                   className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                    activeWordsPerGroup > 1
+                    activeWordsPerGroup > 1 && activeGroupingMode === 'SMART_PHRASE'
                       ? 'bg-violet-600 text-white'
                       : 'border border-studio-border bg-studio-card text-zinc-300 hover:text-white'
                   }`}
                 >
-                  Par 3 mots (Jaune)
+                  Phrases + Mots-clés (Haut · Couleur)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickSubtitlePreset('KARAOKE_3')}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    activeWordsPerGroup > 1 && activeGroupingMode !== 'SMART_PHRASE'
+                      ? 'bg-violet-600 text-white'
+                      : 'border border-studio-border bg-studio-card text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  Karaoké 3 mots (Jaune)
                 </button>
               </div>
             </div>

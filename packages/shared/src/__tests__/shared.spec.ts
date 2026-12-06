@@ -12,8 +12,12 @@ import {
   maskApiKey,
   NICHE_PRESETS,
   PipelineRoutingConfigSchema,
+  PROMPT_ENGINE_VERSION,
   stripFrenchAccents,
   StructuredStoryboardSchema,
+  SubtitleStyleSchema,
+  VIRAL_FORMULA_PRESETS,
+  ViralFormulaEnum,
 } from '../index';
 
 const TEST_MASTER_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -219,5 +223,75 @@ describe('@virale/shared storyboard, routing & stage gates', () => {
     });
     expect(sheet.selected_title).toBe('Le tiroir verrouillé');
     expect(sheet.cast).toHaveLength(3);
+  });
+
+  it('supports v4.1-cinematic-dynamics ADVENTURE_SURVIVAL, SMART_PHRASE subtitles, and reaction/motion lints', async () => {
+    const { lintStoryboard } = await import('../validation/storyboard-lint');
+    expect(PROMPT_ENGINE_VERSION).toBe('v4.1-cinematic-dynamics');
+    expect(ViralFormulaEnum.parse('ADVENTURE_SURVIVAL')).toBe('ADVENTURE_SURVIVAL');
+    expect(VIRAL_FORMULA_PRESETS).toHaveLength(5);
+    const advPreset = VIRAL_FORMULA_PRESETS.find((f) => f.id === 'ADVENTURE_SURVIVAL');
+    expect(advPreset?.recommendedStyleId).toBe('PIXAR_HUMANS_3D');
+
+    const defaultSub = SubtitleStyleSchema.parse({});
+    expect(defaultSub.groupingMode).toBe('FIXED');
+    expect(defaultSub.keywordHighlight).toBe(false);
+    const smartSub = SubtitleStyleSchema.parse({
+      wordsPerGroup: 4,
+      marginV: 420,
+      groupingMode: 'SMART_PHRASE',
+      keywordHighlight: true,
+    });
+    expect(smartSub.groupingMode).toBe('SMART_PHRASE');
+    expect(smartSub.keywordHighlight).toBe(true);
+
+    const sheetWithMetric = DecisionSheetSchema.parse({
+      title_options: ['Le pont glacé'],
+      selected_title: 'Le pont glacé',
+      summary_fr: 'Un messager doit traverser un pont avant zéro heure.',
+      engine_fr: 'Léo veut passer avant la fermeture contre le gardien.',
+      obstacle_rule_fr: 'Le cadenas gèle toutes les dix secondes.',
+      twist_fr: 'La clef était déjà dans sa poche au plan 2.',
+      on_screen_metric_rule_fr: 'Chronomètre passant de 10 s à 0 s.',
+      single_location_en: 'Frozen canyon bridge over steaming chasm',
+      cast: [{ name: 'Léo', role: 'Celui qui encaisse' }],
+      beats_outline: ['Scène 1 : Danger', 'Scène 2 : Alors course', 'Scène 3 : Mais clef'],
+      opening_line_options: ['Plus que dix secondes avant que ça casse !'],
+      selected_opening_line: 'Plus que dix secondes avant que ça casse !',
+    });
+    expect(sheetWithMetric.on_screen_metric_rule_fr).toContain('Chronomètre');
+
+    const staticBoard = StructuredStoryboardSchema.parse({
+      title_fr: 'Le pont glacé',
+      visual_bible_en: {
+        art_style: '3D Pixar',
+        color_palette: 'Warm lantern vs cold ice',
+        lighting: 'Warm key vs cool background',
+        character_sheet: 'Léo with red backpack',
+        environment_rules: 'Frozen bridge',
+      },
+      scenes: Array.from({ length: 10 }, (_, i) => ({
+        index: i + 1,
+        beat: i === 7 ? 'REHOOK_TWIST' : i === 9 ? 'CLIFFHANGER' : 'TENSION',
+        shot_type: 'TWO_SHOT',
+        narration_fr: i === 9 ? 'Qui va me sauver maintenant ?' : 'Regarde devant toi vite !',
+        estimated_duration: 6,
+        image_prompt_en: `Frozen bridge scene ${i + 1} with lanterns`,
+        motion_prompt_en: i === 0 ? 'Empty' : 'Slow camera push-in while hero runs forward',
+        characters_in_scene: ['Léo'],
+        dialogues: [
+          {
+            speaker: 'Léo',
+            line_fr: i === 9 ? 'Qui va me sauver maintenant ?' : 'Regarde devant toi vite !',
+            emotion: 'urgent',
+          },
+        ],
+      })),
+    });
+
+    const issues = lintStoryboard(staticBoard);
+    const codes = issues.map((i) => i.code);
+    expect(codes).toContain('STATIC_MOTION_PROMPT');
+    expect(codes).toContain('MISSING_REACTION_SHOT');
   });
 });

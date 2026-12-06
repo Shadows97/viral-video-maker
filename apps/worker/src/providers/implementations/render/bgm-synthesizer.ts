@@ -5,18 +5,74 @@ import { BgmMood } from '@virale/shared';
 
 const execFileAsync = promisify(execFile);
 
+export interface BgmTensionCues {
+  tensionStartSec: number;
+  twistSec?: number;
+  climaxSec?: number;
+}
+
+/**
+ * Builds an FFmpeg time-based amplitude envelope so background music rises smoothly
+ * through TENSION, breathes briefly at the REHOOK_TWIST impact, and peaks on CLIMAX.
+ */
+export function buildTensionEnvelopeExpr(durationSec: number, cues?: BgmTensionCues): string {
+  const safeDur = Math.max(2, durationSec);
+  const tStart = Math.max(
+    0.5,
+    Math.min(safeDur * 0.6, cues?.tensionStartSec ?? Math.max(3, safeDur * 0.18)),
+  );
+  const rawTwist = cues?.twistSec ?? safeDur * 0.68;
+  const twist = Math.max(tStart + 0.5, Math.min(safeDur - 0.5, rawTwist));
+  const climax = Math.max(twist + 0.2, Math.min(safeDur - 0.2, cues?.climaxSec ?? safeDur * 0.8));
+  const rampSpan = Math.max(0.5, twist - tStart);
+
+  const baseEnv = `if(lt(t,${tStart.toFixed(2)}),0.85,if(lt(t,${twist.toFixed(2)}),0.85+0.33*((t-${tStart.toFixed(2)})/${rampSpan.toFixed(2)}),if(lt(t,${climax.toFixed(2)}),1.18,1.28)))`;
+  if (safeDur >= 12) {
+    const dropStart = Math.max(0.2, twist - 0.3).toFixed(2);
+    const dropEnd = (twist + 0.15).toFixed(2);
+    return `if(between(t,${dropStart},${dropEnd}),0.45,${baseEnv})`;
+  }
+  return baseEnv;
+}
+
+/**
+ * Builds a gentle dynamic FFmpeg volume filter around baseDb for user-uploaded BGM tracks.
+ */
+export function buildBgmTensionVolumeFilter(
+  durationSec: number,
+  baseDb: number,
+  cues?: BgmTensionCues,
+): string {
+  const safeDur = Math.max(2, durationSec);
+  const baseGain = Math.pow(10, baseDb / 20);
+  const tStart = Math.max(
+    0.5,
+    Math.min(safeDur * 0.6, cues?.tensionStartSec ?? Math.max(3, safeDur * 0.18)),
+  );
+  const twist = Math.max(tStart + 0.5, Math.min(safeDur - 0.5, cues?.twistSec ?? safeDur * 0.68));
+  const rampSpan = Math.max(0.5, twist - tStart);
+  const ramp = `if(lt(t,${tStart.toFixed(2)}),0.88,if(lt(t,${twist.toFixed(2)}),0.88+0.26*((t-${tStart.toFixed(2)})/${rampSpan.toFixed(2)}),1.16))`;
+  const expr =
+    safeDur >= 12
+      ? `if(between(t,${Math.max(0.2, twist - 0.3).toFixed(2)},${(twist + 0.15).toFixed(2)}),0.55,${ramp})`
+      : ramp;
+  return `volume='${baseGain.toFixed(6)}*(${expr})':eval=frame`;
+}
+
 /**
  * Synthesizes a genuine polyphonic emotional musical score (warm piano-strings chord progression
- * with gentle harmonic envelopes + soft reverb + subtle 0:00 cinematic hook swell) via FFmpeg lavfi.
+ * with gentle harmonic envelopes + soft reverb + subtle 0:00 cinematic hook swell + beat tension curve) via FFmpeg lavfi.
  * Replaces flat pink noise when no custom MP3 is selected!
  */
 export async function synthesizeMoodBgm(
   workDir: string,
   durationSec: number,
   mood: BgmMood = 'DRAMATIC_PIANO',
+  cues?: BgmTensionCues,
 ): Promise<string> {
   const outPath = join(workDir, 'mood_bgm.wav');
   const d = Math.max(2, Math.ceil(durationSec) + 2);
+  const envelopeExpr = buildTensionEnvelopeExpr(durationSec, cues);
 
   let expr: string;
   let postFilter = 'lowpass=f=2400,aecho=0.8:0.85:180|360:0.28|0.18';
@@ -85,7 +141,7 @@ export async function synthesizeMoodBgm(
       '-f',
       'lavfi',
       '-i',
-      `aevalsrc='${expr}':s=48000:d=${d}`,
+      `aevalsrc='(${envelopeExpr})*(${expr})':s=48000:d=${d}`,
       '-af',
       `${postFilter},aformat=sample_rates=48000:channel_layouts=stereo`,
       outPath,

@@ -144,7 +144,7 @@ export default function NewProjectPage() {
       const bgmMood =
         viralFormula === 'ENCHANTED_ROYAL_TEST'
           ? 'FAIRY_WONDER'
-          : viralFormula === 'FOREHEAD_COUNTER'
+          : viralFormula === 'FOREHEAD_COUNTER' || viralFormula === 'ADVENTURE_SURVIVAL'
             ? 'SUSPENSE_PAD'
             : 'DRAMATIC_PIANO';
       const created = await apiFetch<{ id: string }>('/projects', {
@@ -307,7 +307,7 @@ export default function NewProjectPage() {
               <span className="mb-2 block text-xs font-semibold text-fuchsia-300">
                 Type d’histoire (structure du scénario)
               </span>
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {VIRAL_FORMULA_PRESETS.map((vf) => (
                   <button
                     key={vf.id}

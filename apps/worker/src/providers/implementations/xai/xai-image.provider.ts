@@ -154,6 +154,9 @@ export class XaiImageProvider implements IImageProvider {
     }
     parts.push(`Scene (single coherent camera viewpoint, realistic 1:1 scale for vehicles/doors/furniture): ${req.prompt}`);
     parts.push(
+      'Strong figure-ground separation with warm key light illuminating characters against a cooler deeper background, rich atmospheric depth and subtle living environmental motion cues (drifting mist, dust motes, sparks, breeze, or steam).',
+    );
+    parts.push(
       'Vertical 9:16 framing with 15% clear headroom above heads/crowns/hats and 18% bottom subtitle margin, never crop faces, ultra-sharp detail, no text, no numbers, no watermark, no logos.',
     );
     return parts.join(' ');

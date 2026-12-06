@@ -3,6 +3,7 @@ import type {
   CharacterProposal,
   DecisionSheet,
   DialogueLine,
+  NarrativeBeat,
   ProjectAudioMode,
   ProjectFormat,
   ResearchResult,
@@ -185,6 +186,7 @@ export interface AudioAssetWithTimestamps {
 
 export interface RenderSceneInput {
   order: number;
+  beat?: NarrativeBeat;
   videoPath: string;
   audioPath?: string;
   audioDurationMs?: number;
