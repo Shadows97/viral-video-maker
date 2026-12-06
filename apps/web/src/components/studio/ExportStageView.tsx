@@ -97,6 +97,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
       mode === 'ONE_WORD'
         ? {
             ...base,
+            fontSize: 64,
             wordsPerGroup: 1,
             marginV: 360,
             groupingMode: 'FIXED',
@@ -107,6 +108,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
         : mode === 'SMART_PHRASE'
           ? {
               ...base,
+              fontSize: 56,
               wordsPerGroup: 4,
               marginV: 420,
               groupingMode: 'SMART_PHRASE',
@@ -116,6 +118,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
             }
           : {
               ...base,
+              fontSize: 58,
               wordsPerGroup: 3,
               marginV: 380,
               groupingMode: 'FIXED',

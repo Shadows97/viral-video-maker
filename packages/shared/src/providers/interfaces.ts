@@ -114,6 +114,13 @@ export interface CharacterSheetPromptRequest {
   customStylePrompt?: string;
   scenicBackdrop?: boolean;
   expectedCharacterNames?: string[];
+  characterSpecs?: Array<{
+    name: string;
+    role?: string;
+    visualDescriptionEn: string;
+    consistencyTokensEn: string;
+    isPrimary?: boolean;
+  }>;
   signaturePropEn?: string;
 }
 

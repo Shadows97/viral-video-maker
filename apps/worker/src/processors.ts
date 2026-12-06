@@ -189,7 +189,10 @@ export class PipelineProcessors {
             fullScript: result.data.full_voiceover_fr,
             wordCount: result.data.word_count,
             visualBible: result.data.visual_bible_en,
-            bgmMood: result.data.bgm_mood || project.bgmMood || 'DRAMATIC_PIANO',
+            bgmMood:
+              project.bgmMood && project.bgmMood !== 'AUTO'
+                ? project.bgmMood
+                : result.data.bgm_mood || 'DRAMATIC_PIANO',
             publishCaptionFr: formattedCaption,
             publishHashtags: formattedHashtags as unknown as object,
             scriptReview: result.data.review_summary
@@ -443,7 +446,10 @@ export class PipelineProcessors {
   ): Promise<void> {
     const project = await prisma.project.findUniqueOrThrow({
       where: { id: projectId },
-      include: { scenes: { orderBy: { order: 'asc' } } },
+      include: {
+        scenes: { orderBy: { order: 'asc' } },
+        characters: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+      },
     });
     if (!project.fullScript || !project.visualBible) {
       throw new Error('Scénario et Visual Bible requis avant de générer le prompt de planche.');
@@ -466,6 +472,9 @@ export class PipelineProcessors {
       ),
     );
 
+    const selectedChars = project.characters.filter((c) => c.isSelected);
+    const sheetChars = (selectedChars.length > 0 ? selectedChars : project.characters).slice(0, 3);
+
     try {
       const res = await scriptProvider.draftCharacterSheetPrompt(
         {
@@ -477,6 +486,13 @@ export class PipelineProcessors {
           customStylePrompt: project.customStylePrompt || undefined,
           scenicBackdrop: Boolean(scenicBackdrop),
           expectedCharacterNames: expectedNames,
+          characterSpecs: sheetChars.map((c) => ({
+            name: c.name,
+            role: c.role || undefined,
+            visualDescriptionEn: c.visualDescriptionEn,
+            consistencyTokensEn: c.consistencyTokensEn,
+            isPrimary: c.isPrimary,
+          })),
           signaturePropEn: project.signaturePropEn || undefined,
         },
         { apiKey, model: routing.script.model },
@@ -1332,6 +1348,7 @@ export class PipelineProcessors {
         where: { id: sceneId },
         data: {
           videoKey: key,
+          ...(bestUsedFallback ? { videoMode: 'KEN_BURNS' } : {}),
           status: 'VIDEO_READY',
           qaStatus: finalQaStatus,
           qaScore: bestQa ? bestQa.score : null,
@@ -1462,13 +1479,47 @@ export class PipelineProcessors {
         const dialogues = Array.isArray(scene.dialogues)
           ? (scene.dialogues as unknown as DialogueLine[])
           : undefined;
-        const useHybridVoiceOverlay =
+        let useHybridVoiceOverlay =
           audioMode === 'HYBRID_LIPSYNC_TTS' && scene.videoMode === 'AI' && Boolean(scene.audioKey);
-        const useNativeAudio =
+        let useNativeAudio =
           (audioMode === 'NATIVE_VIDEO' || audioMode === 'NATIVE_LIPSYNC_STS') && scene.videoMode === 'AI';
 
         let audioPath: string | undefined;
         let audioDurationMs = scene.audioDurationMs ?? undefined;
+
+        // Defense-in-depth: if an AI-flagged clip has no audio stream (e.g. silent Ken Burns fallback),
+        // auto-synthesize TTS for that scene instead of crashing the final render.
+        if (useNativeAudio && !scene.audioKey) {
+          const { stdout: aStreamOut } = await execFileAsync('ffprobe', [
+            '-v',
+            'error',
+            '-select_streams',
+            'a',
+            '-show_entries',
+            'stream=codec_type',
+            '-of',
+            'csv=p=0',
+            videoPath,
+          ]).catch(() => ({ stdout: '' }));
+          if (!aStreamOut.trim()) {
+            console.warn(
+              `[Render] Scène ${scene.order}: clip sans piste audio native, bascule automatique vers TTS.`,
+            );
+            await prisma.scene.update({
+              where: { id: scene.id },
+              data: { videoMode: 'KEN_BURNS' },
+            });
+            await this.handleSynthesizeProjectAudio(projectId);
+            const refreshedScene = await prisma.scene.findUniqueOrThrow({ where: { id: scene.id } });
+            if (refreshedScene.audioKey) {
+              audioPath = join(workDir, `audio_${scene.order}.mp3`);
+              await this.storage.downloadToFile(refreshedScene.audioKey, audioPath);
+              audioDurationMs = refreshedScene.audioDurationMs ?? undefined;
+              useNativeAudio = false;
+              useHybridVoiceOverlay = false;
+            }
+          }
+        }
 
         if (audioMode === 'NATIVE_LIPSYNC_STS' && scene.videoMode === 'AI' && elevenStsKey) {
           try {

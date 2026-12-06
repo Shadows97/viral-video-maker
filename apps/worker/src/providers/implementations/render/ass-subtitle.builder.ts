@@ -179,17 +179,22 @@ export function buildTikTokAssSubtitles(
   const highlightAss = hexToAssColor(style.highlightColor);
   const outlineAss = hexToAssColor(style.outlineColor);
 
+  const effectiveFontSize =
+    style.groupingMode === 'SMART_PHRASE' || (style.wordsPerGroup || 1) >= 3
+      ? Math.min(style.fontSize, 56)
+      : style.fontSize;
+
   const header = `[Script Info]
 Title: ViraleVideoApp Dynamic Subtitles
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
-WrapStyle: 2
+WrapStyle: 0
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: TikTok,${style.fontName},${style.fontSize},${primaryAss},${highlightAss},${outlineAss},&H80000000,-1,0,0,0,100,100,0,0,1,${style.outlineWidth},3,2,70,70,${style.marginV},1
+Style: TikTok,${style.fontName},${effectiveFontSize},${primaryAss},${highlightAss},${outlineAss},&H80000000,-1,0,0,0,100,100,0,0,1,${style.outlineWidth},3,2,80,80,${style.marginV},1
 Style: TopCta,${style.fontName},48,${highlightAss},${highlightAss},&HB8000000,&HB8000000,-1,0,0,0,100,100,1,0,3,14,0,8,60,60,65,1
 Style: CenterCta,${style.fontName},58,&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,-1,0,0,0,100,100,0.5,0,1,6,3,5,80,80,0,1
 

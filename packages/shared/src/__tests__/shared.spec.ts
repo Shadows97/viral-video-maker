@@ -227,7 +227,7 @@ describe('@virale/shared storyboard, routing & stage gates', () => {
 
   it('supports v4.1-cinematic-dynamics ADVENTURE_SURVIVAL, SMART_PHRASE subtitles, and reaction/motion lints', async () => {
     const { lintStoryboard } = await import('../validation/storyboard-lint');
-    expect(PROMPT_ENGINE_VERSION).toBe('v4.1-cinematic-dynamics');
+    expect(PROMPT_ENGINE_VERSION).toBe('v4.1.1-e2e-hardened');
     expect(ViralFormulaEnum.parse('ADVENTURE_SURVIVAL')).toBe('ADVENTURE_SURVIVAL');
     expect(VIRAL_FORMULA_PRESETS).toHaveLength(5);
     const advPreset = VIRAL_FORMULA_PRESETS.find((f) => f.id === 'ADVENTURE_SURVIVAL');

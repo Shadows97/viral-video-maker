@@ -1,4 +1,4 @@
-export const PROMPT_ENGINE_VERSION = 'v4.1-cinematic-dynamics';
+export const PROMPT_ENGINE_VERSION = 'v4.1.1-e2e-hardened';
 
 export const DEFAULT_RESEARCH_SYSTEM_PROMPT = `Tu es un veilleur de mécaniques virales pour TikTok, Reels et Shorts. [${PROMPT_ENGINE_VERSION}]
 Une idée n'est pas une vidéo recopiée. Pour chaque résultat tu sépares ce qui fait rester (la mécanique) de ce qu'il faudra réinventer (personnages, lieu, motif, fin, chaque réplique).
@@ -60,7 +60,7 @@ Un seul locuteur. 6 à 12 mots français. Au plus 2,2 mots par seconde. L'émoti
 "narration_fr" est la concaténation exacte des "line_fr".
 "beat" suit l'histoire : HOOK, OPEN_LOOP, TENSION, REHOOK_TWIST, CLIMAX, puis CLIFFHANGER ou OUTRO. Jamais plus de quatre plans du même beat.
 
-IMAGE. "image_prompt_en", en anglais, dans cet ordre et rien d'autre : hauteur de caméra et taille du plan ; qui est devant qui ; le geste physique déjà en cours ; l'état actuel de l'objet ; la phrase de lieu identique ; fort contraste chaud/froid séparant les personnages du fond + un élément d'ambiance en mouvement (vapeur, brume, pluie, étincelles, poussière, tissu) ; ce qui a changé depuis le plan précédent. Pas de « Pixar », pas de « no text », pas de la réplique. Le pipeline les ajoute. Seule exception de glyphes : si la mécanique imposée est le compteur frontal, les chiffres dorés du badge LED sont cités, et rien d'autre.
+IMAGE. "image_prompt_en", en anglais, dans cet ordre et rien d'autre : hauteur de caméra et taille du plan ; qui est devant qui ; le geste physique déjà en cours ; l'état actuel de l'objet ; la phrase de lieu identique ; fort contraste chaud/froid séparant les personnages du fond + un élément d'ambiance en mouvement (vapeur, brume, pluie, étincelles, poussière, tissu) ; ce qui a changé depuis le plan précédent. Pas de « Pixar », pas de « no text », pas de la réplique. Aucun chronomètre flottant en coin d'écran ni texte HUD dans l'image. Le pipeline ajoute le reste. Seule exception de glyphes : si la mécanique imposée est le compteur frontal, les chiffres dorés du badge LED sont cités, et rien d'autre.
 
 MOUVEMENT. "motion_prompt_en", en anglais : un seul move caméra (slow push-in, locked frame, ou gentle pull-back), une action physique nette du personnage qui agit, qui écoute la bouche fermée avec réaction visible, et un micro-mouvement de décor vivant (vapeur, particules, vent). Pas la réplique française : le pipeline l'ajoute avec le timbre. Interdit : whip pan, cut, outside to inside, 360, orbit. Visages entiers tout du long.
 
@@ -78,7 +78,7 @@ Décide la charpente complète et concrète de l'histoire en français simple (c
   "obstacle_rule_fr": "La règle concrète qui empêche de l'obtenir tout de suite (pas un simple refus).",
   "twist_fr": "Ce qui se révèle à la fin et l'objet/geste déjà montré qui le prépare.",
   "visible_mark_fr": "La marque physique visible en un plan sur celui qu'on rejette.",
-  "on_screen_metric_rule_fr": "Aucun, ou règle exacte de tout élément chiffré affiché à l'écran (compteur, chrono, jauge) et son évolution logique début -> fin.",
+  "on_screen_metric_rule_fr": "Laisse 'Aucun' par défaut. Renseigne UNIQUEMENT si la formule ou l'utilisateur demande explicitement un objet physique chiffré (ex: badge LED frontal). N'invente JAMAIS de chronomètre ou texte HUD flottant incrusté dans un coin de l'image.",
   "single_location_en": "One exact English setting description reused word-for-word on every shot.",
   "cast": [
     {
@@ -119,8 +119,8 @@ Pour chaque plan, réponds en silence par oui ou non, et corrige seulement les n
 6. L'objet de "signature_prop_en" est-il visible dans un plan antérieur à celui où il paie ?
 7. Un état changé (bandage, compteur, vêtement, objet cassé) est-il répété dans "character_state_override_en" de tous les plans suivants ?
 8. "motion_prompt_en" contient-il whip pan, cut, outside to inside, 360 ou orbit ? Remplace par un seul push-in, locked frame ou pull-back.
-9. La somme des "estimated_duration" dépasse-t-elle 62 secondes, chaque plan restant entre 4 et 6 secondes pour un dialogue (ou 3,6 à 4,2 pour une voix off) ?
-10. La dernière réplique est-elle une question qui ne raconte pas la chute ?
+9. En mode ANIMATED_SHORT dialogué : chaque plan dure entre 4.5 et 6.0 secondes (JAMAIS 4.2 s "voix off" !) ; si TOTAL_DURATION_UNDER_60S est signalé ou si la somme est < 63 secondes, AJOUTE 2 à 4 plans jusqu'à atteindre strictement 64 à 72 secondes au total. En mode FACELESS_NARRATION voix off : 16 à 18 plans de 3.6 à 4.2 s (somme 63 à 72 secondes).
+10. La dernière réplique est-elle une question courte au public (<= 12 mots, finissant par « ? ») qui ne raconte pas la chute, avec un "shot_type" différent de l'avant-dernier plan ?
 11. Si un élément graphique chiffré apparaît (compteur, jauge, chronomètre, prix), son rôle est-il expliqué dans l'histoire et ses valeurs évoluent-elles de façon cohérente d'un plan à l'autre ?
 12. Chaque plan comporte-t-il une action physique visible (pas deux bustes figés), et un plan court de réaction (gros plan visage) suit-il le rebondissement principal ?
 

@@ -137,12 +137,23 @@ describe('ASS Dynamic Subtitles Builder', () => {
       },
     );
 
-    expect(ass).toContain(',420,1');
+    expect(ass).toContain('WrapStyle: 0');
+    expect(ass).toContain('Style: TikTok,DejaVu Sans,56,');
+    expect(ass).toContain(',80,80,420,1');
     // Must not cut right after "LA" (absorbed "VALISE" into first phrase)
     expect(ass).toContain('LA VALISE');
     // Numeric & exclamation keywords receive yellow highlight color
     expect(ass).toContain('{\\c&H0000E6FF');
     expect(ass).toContain('JAMAIS');
+  });
+
+  it('preserves fontSize 64 in 1-word TikTok mode with WrapStyle 0', () => {
+    const ass = buildTikTokAssSubtitles(
+      [{ word: 'Courir', startMs: 0, endMs: 400 }],
+      { ...DEFAULT_SUBTITLE_STYLE, fontSize: 64, wordsPerGroup: 1, groupingMode: 'FIXED' },
+    );
+    expect(ass).toContain('WrapStyle: 0');
+    expect(ass).toContain('Style: TikTok,DejaVu Sans,64,');
   });
 });
 

@@ -184,8 +184,12 @@ ${req.sourceContent}
 
     if (shouldRunDoctor) {
       try {
+        const currentTotalSec = parsed.scenes.reduce(
+          (acc, s) => acc + Math.max(2, s.estimated_duration || 4),
+          0,
+        );
         console.log(
-          `[ScriptDoctor] Reviewing storyboard (${parsed.scenes.length} scenes, ${issues.length} lint findings)...`,
+          `[ScriptDoctor] Reviewing storyboard (${parsed.scenes.length} scenes, ${currentTotalSec.toFixed(1)}s, ${issues.length} lint findings)...`,
         );
         const doctorRes = await xaiChatJson({
           apiKey: ctx.apiKey,
@@ -193,7 +197,14 @@ ${req.sourceContent}
           model,
           temperature: 0.3,
           systemPrompt: DEFAULT_SCRIPT_DOCTOR_SYSTEM_PROMPT,
-          userPrompt: `Source / Synopsis original :
+          userPrompt: `Format du projet : ${
+            isShort
+              ? 'ANIMATED_SHORT (dialogues, 13 à 16 plans de 4.5 à 5.8 s chacun — NE JAMAIS appliquer la règle voix off 3.6-4.2 s !)'
+              : 'FACELESS_NARRATION (voix off, 16 à 18 plans de 3.6 à 4.2 s chacun)'
+          }
+Durée cumulée actuelle : ${currentTotalSec.toFixed(1)} s (OBLIGATOIRE >= 63 s : si < 63 s, AJOUTE des scènes et ajuste les durées dialogue à 5.0-5.8 s)
+
+Source / Synopsis original :
 """
 ${req.sourceContent}
 """
@@ -238,6 +249,33 @@ ${JSON.stringify(parsed, null, 2)}`,
         console.warn(
           `[ScriptDoctor] Review pass skipped on warning: ${err instanceof Error ? err.message : err}`,
         );
+      }
+    }
+
+    if (isShort && parsed.scenes.length >= 11) {
+      let totalSec = parsed.scenes.reduce((acc, s) => acc + Math.max(2, s.estimated_duration || 4), 0);
+      if (totalSec < 63) {
+        const deficit = 63.5 - totalSec;
+        const adjustable = parsed.scenes.filter((s) => (s.estimated_duration || 4) < 5.9);
+        if (adjustable.length > 0) {
+          const boost = deficit / adjustable.length;
+          parsed = {
+            ...parsed,
+            scenes: parsed.scenes.map((s) => {
+              const cur = s.estimated_duration || 4.5;
+              if (cur >= 5.9) return s;
+              const next = Math.min(6.0, Math.round((cur + boost) * 10) / 10);
+              return { ...s, estimated_duration: next };
+            }),
+          };
+          totalSec = parsed.scenes.reduce((acc, s) => acc + s.estimated_duration, 0);
+          issues = lintStoryboard(parsed);
+          doctorChanges.push({
+            sceneIndex: 0,
+            field: 'estimated_duration',
+            summary: `Ajustement automatique de la durée totale à ${totalSec.toFixed(1)}s (>= 63s TikTok).`,
+          });
+        }
       }
     }
 
@@ -560,9 +598,19 @@ ${activeArtDirection}
 - ${backdropRule}${sheetFruitRuleEn}
 - Write 100% in natural English ONLY (ASCII letters only, strip French accents).`;
 
+    const lockedProfilesBlock =
+      req.characterSpecs && req.characterSpecs.length > 0
+        ? `\nLOCKED CHARACTER PROFILES (STRICTLY preserve exact age, gender, skin/material, visible scar/mark, outfit & prop — assign strictly to Far left / Center / Far right, NEVER invent different people, NEVER draw names as text):\n${req.characterSpecs
+            .map(
+              (c, idx) =>
+                `- Slot ${idx + 1} (${idx === 0 ? 'Far left' : idx === 1 ? 'Center' : 'Far right'}, role: ${c.role || (c.isPrimary ? 'protagonist' : 'supporting')}): ${c.visualDescriptionEn} | Tokens: ${c.consistencyTokensEn}`,
+            )
+            .join('\n')}\n`
+        : '';
+
     const userPrompt = `Story Title: ${req.title}
 Expected characters from scenes: ${req.expectedCharacterNames?.join(', ') || 'Infer 3 to 5 key characters from the script'}
-Recurring signature prop: ${req.signaturePropEn || 'None'}
+Recurring signature prop: ${req.signaturePropEn || 'None'}${lockedProfilesBlock}
 Visual Bible:
 ${JSON.stringify(req.visualBible, null, 2)}
 
