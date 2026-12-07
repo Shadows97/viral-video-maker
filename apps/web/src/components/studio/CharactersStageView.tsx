@@ -25,6 +25,7 @@ import {
   CharacterStyleId,
   getCharacterStylePreset,
   isUnifiedSheetMode,
+  isDialogueFormat,
 } from '@virale/shared';
 import { apiFetch, CharacterOptionDto, mediaUrl, ProjectDetailDto } from '@/lib/api';
 
@@ -49,7 +50,7 @@ export function CharactersStageView({
   // Axis 2: Visual Style Universe (10 styles including the 5 Fruit Worlds + Custom Style)
   const [styleId, setStyleId] = useState<CharacterStyleId>(
     project.characterStyleId ||
-      (project.projectFormat === 'ANIMATED_SHORT' ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM'),
+      (isDialogueFormat(project.projectFormat) ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM'),
   );
   const [customStylePrompt, setCustomStylePrompt] = useState(project.customStylePrompt || '');
   const [scenicBackdrop, setScenicBackdrop] = useState(false);
@@ -60,7 +61,7 @@ export function CharactersStageView({
   );
   const [promptStyleOwner, setPromptStyleOwner] = useState<CharacterStyleId>(
     project.characterStyleId ||
-      (project.projectFormat === 'ANIMATED_SHORT' ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM'),
+      (isDialogueFormat(project.projectFormat) ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM'),
   );
   const [promptDrafts, setPromptDrafts] = useState<Record<string, string>>({});
   const [vocalDrafts, setVocalDrafts] = useState<Record<string, string>>({});
@@ -85,7 +86,7 @@ export function CharactersStageView({
     }
   }, [project.characterSheetPrompt, project.characterStyleId, lastSyncedServerPrompt]);
 
-  const isAnimatedShort = project.projectFormat === 'ANIMATED_SHORT';
+  const isAnimatedShort = isDialogueFormat(project.projectFormat);
   const activeStyle = getCharacterStylePreset(styleId);
   const hasStyleMismatchOnPrompt =
     Boolean(sheetPrompt.trim()) && promptStyleOwner !== styleId && !project.characterSheetStatus?.includes('DRAFTING');

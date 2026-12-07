@@ -32,7 +32,7 @@ export const STAGE_LABELS: Record<PipelineStage, { number: number; title: string
 export const VideoResolutionEnum = z.enum(['720p', '480p']);
 export type VideoResolution = z.infer<typeof VideoResolutionEnum>;
 
-export const ProjectFormatEnum = z.enum(['FACELESS_NARRATION', 'ANIMATED_SHORT']);
+export const ProjectFormatEnum = z.enum(['FACELESS_NARRATION', 'ANIMATED_SHORT', 'DIALOGUE_SCENES']);
 export type ProjectFormat = z.infer<typeof ProjectFormatEnum>;
 
 export const ProjectAudioModeEnum = z.enum([
@@ -101,10 +101,17 @@ export const ResilientSceneTransitionSchema = z.preprocess(
   SceneTransitionEnum,
 );
 
+const optionalText = z
+  .string()
+  .nullish()
+  .transform((v) => v ?? undefined);
+
 export const DialogueLineSchema = z.object({
   speaker: z.string().min(1),
   line_fr: z.string().min(1),
   emotion: z.string().optional().default('expressive'),
+  /** Mot mis en couleur dans le sous-titre (scènes dialoguées). */
+  keyword_fr: optionalText,
 });
 
 export type DialogueLine = z.infer<typeof DialogueLineSchema>;
@@ -168,7 +175,7 @@ export const SceneDraftSchema = z.object({
   beat: ResilientNarrativeBeatSchema.default('TENSION'),
   shot_type: ResilientShotTypeSchema.default('MCU_SPEAKER'),
   narration_fr: z.string().optional().default(''),
-  estimated_duration: z.coerce.number().min(1.5).max(12).default(4.0),
+  estimated_duration: z.coerce.number().min(1.5).max(15).default(4.0),
   image_prompt_en: z.string().min(5),
   motion_prompt_en: z.string().optional().default('Subtle cinematic camera motion'),
   characters_in_scene: z.array(z.string()).optional().default([]),
@@ -177,6 +184,9 @@ export const SceneDraftSchema = z.object({
   character_state_override_en: z.string().optional().default(''),
   transition_out: ResilientSceneTransitionSchema.default('CUT'),
   continue_from_previous: z.boolean().optional().default(false),
+  start_state_en: optionalText,
+  end_state_en: optionalText,
+  card_fr: optionalText,
 });
 
 export type SceneDraft = z.infer<typeof SceneDraftSchema>;
@@ -220,6 +230,8 @@ export const StructuredStoryboardSchema = z.object({
   visual_bible_en: VisualBibleSchema,
   signature_prop_en: z.string().optional().default(''),
   ending_cta_fr: z.string().optional().default(''),
+  hook_title_fr: optionalText,
+  hook_keyword_fr: optionalText,
   publish_caption_fr: z.string().optional().default(''),
   publish_hashtags: z.array(z.string()).optional().default([]),
   bgm_mood: BgmMoodEnum.optional().default('DRAMATIC_PIANO'),

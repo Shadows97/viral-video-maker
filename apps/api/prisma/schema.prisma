@@ -84,6 +84,10 @@ model Project {
   qaMaxAutoRetries       Int               @default(1)
   qaBudgetUsd            Float             @default(1.5)
   qaMinScore             Float             @default(7.0)
+  /// Scènes dialoguées : plafond de dépense des clips vidéo du projet.
+  videoBudgetUsd         Float             @default(15)
+  hookTitleFr            String?
+  hookKeywordFr          String?
   signaturePropEn        String?
   endingCtaText       String?
   status              String            @default("DRAFT")
@@ -158,6 +162,9 @@ model Scene {
   dialogues                Json?
   sfxEn                    String?
   characterStateOverrideEn String?
+  startStateEn             String?
+  endStateEn               String?
+  cardTextFr               String?
   transitionOut            String   @default("CUT")
   continueFromPrevious     Boolean  @default(false)
   imageKey                 String?

@@ -79,6 +79,9 @@ export interface CharacterOptionDto {
 }
 
 export interface SceneDto {
+  startStateEn?: string | null;
+  endStateEn?: string | null;
+  cardTextFr?: string | null;
   id: string;
   projectId: string;
   order: number;
@@ -185,6 +188,9 @@ export interface ProjectDetailDto {
   qaMaxAutoRetries?: number;
   qaBudgetUsd?: number;
   qaMinScore?: number;
+  videoBudgetUsd?: number;
+  hookTitleFr?: string | null;
+  hookKeywordFr?: string | null;
   signaturePropEn: string | null;
   endingCtaText: string | null;
   status: string;

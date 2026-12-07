@@ -10,16 +10,22 @@ import {
   DEFAULT_CHARACTER_SHEET_SYSTEM_PROMPT,
   DEFAULT_CHARACTER_SYSTEM_PROMPT,
   DEFAULT_DECISION_SHEET_SYSTEM_PROMPT,
+  DEFAULT_DIALOGUE_SCENES_SYSTEM_PROMPT,
   DEFAULT_DIALOGUE_SCRIPT_SYSTEM_PROMPT,
   DEFAULT_MULTI_CHARACTER_SYSTEM_PROMPT,
   DEFAULT_SCRIPT_DOCTOR_SYSTEM_PROMPT,
   DEFAULT_SCRIPT_SYSTEM_PROMPT,
   DEFAULT_THUMBNAIL_SYSTEM_PROMPT,
+  DIALOGUE_SCENES_FORMAT,
+  DIALOGUE_SCENES_JSON_SHAPE,
   estimateCostUsd,
   GeneratedStoryboardWithReview,
   getCharacterStylePreset,
   getNichePreset,
   IScriptProvider,
+  isDialogueFormat,
+  isDialogueScenesFormat,
+  lintDialogueScenes,
   lintStoryboard,
   ProviderExecutionContext,
   ProviderResult,
@@ -130,6 +136,9 @@ ${req.sourceContent}
     ctx: ProviderExecutionContext,
   ): Promise<ProviderResult<GeneratedStoryboardWithReview>> {
     if (!ctx.apiKey) throw new Error('Clé API xAI manquante.');
+    if (isDialogueScenesFormat(req.projectFormat)) {
+      return this.generateDialogueScenes(req, ctx);
+    }
     const model = ctx.model || 'grok-4.20-0309-non-reasoning';
     const isShort = req.projectFormat === 'ANIMATED_SHORT';
     const systemPrompt =
@@ -301,6 +310,124 @@ ${JSON.stringify(parsed, null, 2)}`,
     };
   }
 
+  /** 5 scènes de 15 s à 5 répliques, avec une seule passe de correction si des règles sont violées. */
+  private async generateDialogueScenes(
+    req: ScriptRequest,
+    ctx: ProviderExecutionContext,
+  ): Promise<ProviderResult<GeneratedStoryboardWithReview>> {
+    const model = ctx.model || 'grok-4.20-0309-non-reasoning';
+    const systemPrompt = req.systemPrompt || DEFAULT_DIALOGUE_SCENES_SYSTEM_PROMPT;
+    const userPrompt = this.buildDialogueScenesPrompt(req);
+    const startedAt = Date.now();
+    let totalIn = 0;
+    let totalOut = 0;
+
+    const ask = async (prompt: string, temperature?: number) => {
+      const res = await xaiChatJson({
+        apiKey: ctx.apiKey!,
+        baseUrl: ctx.baseUrl,
+        model,
+        systemPrompt,
+        userPrompt: prompt,
+        temperature,
+      });
+      totalIn += res.inputTokens || 0;
+      totalOut += res.outputTokens || 0;
+      const check = StructuredStoryboardSchema.safeParse(res.json);
+      if (!check.success) return { error: JSON.stringify(check.error.flatten()) };
+      const normalized = normalizeStoryboardComputedFields(check.data);
+      return {
+        storyboard: {
+          ...normalized,
+          scenes: normalized.scenes.map((s) => ({
+            ...s,
+            estimated_duration: DIALOGUE_SCENES_FORMAT.clipSeconds,
+          })),
+        },
+      };
+    };
+
+    let attempt = await ask(userPrompt);
+    if (!attempt.storyboard) {
+      attempt = await ask(
+        `${userPrompt}\n\nATTENTION : ta réponse précédente n'était pas au bon format (${attempt.error}). Respecte STRICTEMENT le schéma JSON.`,
+      );
+    }
+    if (!attempt.storyboard) throw new Error(`Échec validation storyboard Grok: ${attempt.error}`);
+
+    let storyboard: StructuredStoryboard = attempt.storyboard;
+    let issues = lintDialogueScenes(storyboard);
+    let appliedDoctorPass = false;
+    const changes: StoryboardReviewChange[] = [];
+
+    if (req.enableScriptDoctor !== false && issues.length > 0) {
+      try {
+        const fixed = await ask(
+          `${userPrompt}\n\nVoici ta version précédente :\n${JSON.stringify(storyboard)}\n\nElle viole ces règles :\n${issues
+            .map((i) => `- Scène ${i.sceneIndex} : ${i.message}`)
+            .join('\n')}\n\nRenvoie le storyboard COMPLET corrigé, même format JSON, sans changer ce qui est déjà bon.`,
+          0.3,
+        );
+        if (fixed.storyboard) {
+          const nextIssues = lintDialogueScenes(fixed.storyboard);
+          const weight = (list: typeof issues) =>
+            list.reduce((acc, i) => acc + (i.severity === 'error' ? 10 : 1), 0);
+          if (weight(nextIssues) < weight(issues)) {
+            changes.push({
+              sceneIndex: 0,
+              field: 'storyboard',
+              summary: `Relecture automatique : ${issues.length} problème(s) avant, ${nextIssues.length} après.`,
+            });
+            storyboard = fixed.storyboard;
+            issues = nextIssues;
+            appliedDoctorPass = true;
+          }
+        }
+      } catch (err) {
+        console.warn(`[DialogueScenes] Correction ignorée: ${err instanceof Error ? err.message : err}`);
+      }
+    }
+
+    return {
+      data: { ...storyboard, review_summary: { appliedDoctorPass, changes, remainingIssues: issues } },
+      usage: {
+        provider: this.name,
+        model,
+        inputTokens: totalIn,
+        outputTokens: totalOut,
+        costUsd: estimateCostUsd({ model, inputTokens: totalIn, outputTokens: totalOut }),
+        durationMs: Date.now() - startedAt,
+      },
+    };
+  }
+
+  private buildDialogueScenesPrompt(req: ScriptRequest): string {
+    const niche = getNichePreset(req.nicheId);
+    const formula = VIRAL_FORMULA_PRESETS.find((f) => f.id === req.viralFormula);
+    const blocks = [
+      `Titre / idée de départ : ${req.decisionSheet?.selected_title || req.title || 'Mini-drame'}${
+        req.episodeNumber && req.episodeNumber > 1 ? ` (Partie ${req.episodeNumber})` : ''
+      }`,
+      `Style visuel souhaité : ${req.visualStyleHint || 'Animation 3D expressive'}`,
+      `Niche (${niche.labelFr}) : ${niche.promptInjectionFr}\nSécurité légale : ${niche.safetyGuardEn}`,
+      formula ? `Mécanique (${formula.name}), à adapter aux 5 scènes : ${formula.scriptDirectiveFr}` : '',
+      req.userTwist?.trim() ? `TOUCHE PERSONNELLE IMPOSÉE (priorité absolue) : ${req.userTwist.trim()}` : '',
+      req.keptMechanic?.trim()
+        ? `Mécanique à garder de la source (change noms, lieu, fin et chaque réplique) : ${req.keptMechanic.trim()}`
+        : '',
+      req.isPartOneCliffhanger ? 'PARTIE 1 : arrête-toi juste avant le retournement.' : '',
+      req.previousEpisodeContext?.trim()
+        ? `SUITE : la scène 1 répond à la question laissée ouverte, avec les mêmes personnages.\nÉpisode précédent :\n${req.previousEpisodeContext.trim()}`
+        : '',
+      req.decisionSheet
+        ? `Fiche de décision validée (titre, lieu, retournement et casting à respecter ; le découpage reste de 5 scènes) :\n${JSON.stringify(req.decisionSheet)}`
+        : '',
+      `Histoire source :\n"""\n${req.sourceContent}\n"""`,
+      `Retourne STRICTEMENT un objet JSON au format exact :\n${DIALOGUE_SCENES_JSON_SHAPE}`,
+    ];
+    return blocks.filter(Boolean).join('\n\n');
+  }
+
   private buildFacelessPrompt(req: ScriptRequest): string {
     const targetMin = req.targetWordCountMin ?? 158;
     const targetMax = req.targetWordCountMax ?? 175;
@@ -462,7 +589,7 @@ Retourne STRICTEMENT un objet JSON au format exact :
   ): Promise<ProviderResult<CharacterProposal[]>> {
     if (!ctx.apiKey) throw new Error('Clé API xAI manquante.');
     const model = ctx.model || 'grok-4.20-0309-non-reasoning';
-    const isShort = req.projectFormat === 'ANIMATED_SHORT';
+    const isShort = isDialogueFormat(req.projectFormat);
     const stylePreset = getCharacterStylePreset(req.characterStyleId);
     const activeArtDirection =
       req.characterStyleId === 'CUSTOM_STYLE' && req.customStylePrompt?.trim()
@@ -511,6 +638,7 @@ Format JSON strict :
       "visual_description_en": "Detailed English visual description strictly in the mandatory style",
       "portrait_prompt_en": "Vertical 9:16 individual character reference portrait matching the mandatory style above, three-quarter body view with 15-20% clear headroom above head/crown/hat, expressive face, clean neutral studio backdrop, no text...",
       "consistency_tokens_en": "Compact immutable English character visual & outfit tokens",
+      "vocal_profile_en": "Short English description of this character's distinct voice",
       "voice_id": "fr-FR-EloiseNeural",
       "is_primary": true
     }
@@ -583,16 +711,30 @@ Format JSON strict :
         ? req.customStylePrompt.trim()
         : stylePreset.artDirectionEn;
 
+    const sheetCount = Math.max(1, req.characterSpecs?.length || 3);
+    const slotNames =
+      sheetCount >= 5
+        ? ['Far left', 'Left of center', 'Center', 'Right of center', 'Far right']
+        : sheetCount === 4
+          ? ['Far left', 'Left of center', 'Right of center', 'Far right']
+          : ['Far left', 'Center', 'Far right'];
     const backdropRule = req.scenicBackdrop
-      ? 'Place all 3 characters standing side-by-side full-body in an epic wide cinematic lineup set inside their rich thematic world background (like a movie poster), vertical 9:16, zero text.'
-      : `Place all 3 characters in full-body front view with equal scale on a ${stylePreset.sheetBackgroundEn}, zero text, no labels.`;
+      ? `Place all ${sheetCount} characters standing side-by-side full-body in an epic wide cinematic lineup set inside their rich thematic world background (like a movie poster), vertical 9:16, zero text.`
+      : `Place all ${sheetCount} characters in full-body front view with equal scale on a ${stylePreset.sheetBackgroundEn}, zero text, no labels.`;
 
     const isSheetFruitStyle = Boolean(req.characterStyleId?.startsWith('FRUITS_'));
     const sheetFruitRuleEn = isSheetFruitStyle
       ? '\nCRITICAL FRUIT ANATOMY: Unmistakable non-human organic fruit skin/rind/seeds/leafy crown across the entire head and face (never smooth peach human skin under closed helmets).'
       : '';
 
-    const systemPrompt = `${DEFAULT_CHARACTER_SHEET_SYSTEM_PROMPT}
+    const baseSheetPrompt =
+      sheetCount > 3
+        ? DEFAULT_CHARACTER_SHEET_SYSTEM_PROMPT.replace(
+            '3 characters maximum',
+            `Exactly ${sheetCount} characters, all of them`,
+          ).replace('far left, center, far right', slotNames.join(', ').toLowerCase())
+        : DEFAULT_CHARACTER_SHEET_SYSTEM_PROMPT;
+    const systemPrompt = `${baseSheetPrompt}
 
 CHOSEN VISUAL STYLE (${stylePreset.id}):
 ${activeArtDirection}
@@ -601,10 +743,10 @@ ${activeArtDirection}
 
     const lockedProfilesBlock =
       req.characterSpecs && req.characterSpecs.length > 0
-        ? `\nLOCKED CHARACTER PROFILES (STRICTLY preserve exact age, gender, skin/material, visible scar/mark, outfit & prop — assign strictly to Far left / Center / Far right, NEVER invent different people, NEVER draw names as text):\n${req.characterSpecs
+        ? `\nLOCKED CHARACTER PROFILES (STRICTLY preserve exact age, gender, skin/material, visible scar/mark, outfit & prop — assign strictly to ${slotNames.join(' / ')}, NEVER invent different people, NEVER draw names as text):\n${req.characterSpecs
             .map(
               (c, idx) =>
-                `- Slot ${idx + 1} (${idx === 0 ? 'Far left' : idx === 1 ? 'Center' : 'Far right'}, role: ${c.role || (c.isPrimary ? 'protagonist' : 'supporting')}): ${c.visualDescriptionEn} | Tokens: ${c.consistencyTokensEn}`,
+                `- Slot ${idx + 1} (${slotNames[Math.min(idx, slotNames.length - 1)]}, role: ${c.role || (c.isPrimary ? 'protagonist' : 'supporting')}): ${c.visualDescriptionEn} | Tokens: ${c.consistencyTokensEn}`,
             )
             .join('\n')}\n`
         : '';

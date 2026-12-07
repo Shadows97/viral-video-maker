@@ -10,6 +10,7 @@ import {
   Flame,
   Globe2,
   Loader2,
+  MessagesSquare,
   Mic,
   Search,
   Sparkles,
@@ -17,6 +18,9 @@ import {
 import {
   CHARACTER_STYLE_PRESETS,
   CharacterStyleId,
+  DIALOGUE_SCENES_FORMAT,
+  estimateCostUsd,
+  isDialogueFormat,
   NICHE_PRESETS,
   NicheId,
   ProjectAudioMode,
@@ -49,7 +53,9 @@ export default function NewProjectPage() {
   const [tab, setTab] = useState<'research' | 'manual'>('research');
   const [presets, setPresets] = useState<PresetDto[]>([]);
   const [presetId, setPresetId] = useState<string>('');
-  const [projectFormat, setProjectFormat] = useState<ProjectFormat>('ANIMATED_SHORT');
+  const [projectFormat, setProjectFormat] = useState<ProjectFormat>('DIALOGUE_SCENES');
+  const [videoBudgetUsd, setVideoBudgetUsd] = useState<number>(DIALOGUE_SCENES_FORMAT.defaultBudgetUsd);
+  const [sceneEndingText, setSceneEndingText] = useState<string>(DIALOGUE_SCENES_FORMAT.defaultEndingCta);
   const [audioMode, setAudioMode] = useState<ProjectAudioMode>('NATIVE_VIDEO');
   const [nicheId, setNicheId] = useState<NicheId>('FRUITS_DRAMA');
   const [viralFormula, setViralFormula] = useState<ViralFormula>('CLASSIC_DRAMA');
@@ -65,7 +71,7 @@ export default function NewProjectPage() {
 
   function handleSelectFormat(fmt: ProjectFormat) {
     setProjectFormat(fmt);
-    if (fmt === 'ANIMATED_SHORT') {
+    if (isDialogueFormat(fmt)) {
       setAudioMode('NATIVE_VIDEO');
       setCharacterStyleId('FRUITS_PIXAR_CUTE');
       setVisualStyleHint(
@@ -77,6 +83,16 @@ export default function NewProjectPage() {
       setVisualStyleHint('Cinématographique sombre réaliste, contraste fort, éclairage dramatique 9:16');
     }
   }
+
+  const isScenes = projectFormat === 'DIALOGUE_SCENES';
+  const scenesCostUsd =
+    DIALOGUE_SCENES_FORMAT.sceneCount *
+    estimateCostUsd({
+      model: 'grok-imagine-video-1.5',
+      videoSeconds: DIALOGUE_SCENES_FORMAT.clipSeconds,
+      resolution: videoResolution,
+      inputImagesCount: 2,
+    });
 
   // Research state
   const [topic, setTopic] = useState('histoire de fruits drame famille');
@@ -165,7 +181,12 @@ export default function NewProjectPage() {
           videoResolution,
           bgmMood,
           characterStyleId,
-          endingCtaText: projectFormat === 'ANIMATED_SHORT' ? endingCtaText : undefined,
+          videoBudgetUsd: isScenes ? videoBudgetUsd : undefined,
+          endingCtaText: isScenes
+            ? sceneEndingText
+            : projectFormat === 'ANIMATED_SHORT'
+              ? endingCtaText
+              : undefined,
           presetId: presetId || undefined,
         }),
       });
@@ -199,7 +220,25 @@ export default function NewProjectPage() {
           <span className="mb-2 block text-xs font-semibold text-zinc-300">
             Quel genre de vidéo voulez-vous créer ?
           </span>
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => handleSelectFormat('DIALOGUE_SCENES')}
+              className={`rounded-xl border p-3.5 text-left transition ${
+                isScenes
+                  ? 'border-emerald-500 bg-emerald-600/20 text-white'
+                  : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <MessagesSquare className="h-4 w-4 text-emerald-400" />
+                Scènes dialoguées (Recommandé)
+              </div>
+              <p className="mt-1 text-xs text-zinc-400">
+                5 scènes de 15 s où les personnages se répondent, dialogue vérifié, sous-titres calés sur la voix.
+              </p>
+            </button>
+
             <button
               type="button"
               onClick={() => handleSelectFormat('ANIMATED_SHORT')}
@@ -211,7 +250,7 @@ export default function NewProjectPage() {
             >
               <div className="flex items-center gap-2 text-sm font-bold">
                 <Clapperboard className="h-4 w-4 text-fuchsia-400" />
-                Mini-film avec dialogues (Recommandé)
+                Mini-film à plans courts
               </div>
               <p className="mt-1 text-xs text-zinc-400">
                 Personnages parlants de plus d’une minute, histoire en 12 à 16 scènes, suite possible en Partie 2.
@@ -301,7 +340,7 @@ export default function NewProjectPage() {
           </label>
         </div>
 
-        {projectFormat === 'ANIMATED_SHORT' && (
+        {isDialogueFormat(projectFormat) && (
           <div className="space-y-4 border-t border-studio-border pt-4">
             <div>
               <span className="mb-2 block text-xs font-semibold text-fuchsia-300">
@@ -352,6 +391,27 @@ export default function NewProjectPage() {
                 </select>
               </label>
 
+              {isScenes ? (
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-emerald-300">
+                    Plafond de dépense pour les clips
+                  </span>
+                  <select
+                    value={videoBudgetUsd}
+                    onChange={(e) => setVideoBudgetUsd(Number(e.target.value))}
+                    className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
+                  >
+                    {[8, 12, 15, 22, 30].map((v) => (
+                      <option key={v} value={v}>
+                        {v} $ maximum
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1 block text-[11px] text-zinc-400">
+                    5 clips ≈ {scenesCostUsd.toFixed(2)} $, plus environ {(scenesCostUsd / 5).toFixed(2)} $ par clip refait.
+                  </span>
+                </label>
+              ) : (
               <label className="block">
                 <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
                   Comment faire parler les personnages ?
@@ -378,6 +438,7 @@ export default function NewProjectPage() {
                   </option>
                 </select>
               </label>
+              )}
 
               <label className="block">
                 <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
@@ -408,11 +469,13 @@ export default function NewProjectPage() {
 
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-zinc-400">
-                  Question finale affichée à la fin (10 mots max)
+                  {isScenes ? 'Texte affiché à la fin' : 'Question finale affichée à la fin (10 mots max)'}
                 </span>
                 <input
-                  value={endingCtaText}
-                  onChange={(e) => setEndingCtaText(e.target.value)}
+                  value={isScenes ? sceneEndingText : endingCtaText}
+                  onChange={(e) =>
+                    isScenes ? setSceneEndingText(e.target.value) : setEndingCtaText(e.target.value)
+                  }
                   placeholder="Ex: Tu lui pardonnerais, toi ?"
                   className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-fuchsia-500 focus:outline-none"
                 />

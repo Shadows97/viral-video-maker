@@ -6,7 +6,12 @@ import {
   countFrenchWords,
   DecisionSheetSchema,
   DialogueLine,
+  DIALOGUE_SCENES_FORMAT,
+  estimateCostUsd,
+  findBlockingDialogueProblems,
   getCharacterStylePreset,
+  isDialogueFormat,
+  isDialogueScenesFormat,
   isStageUnlocked,
   NicheIdEnum,
   PipelineRoutingConfigSchema,
@@ -39,6 +44,13 @@ export function assertStageUnlocked(target: PipelineStage, validatedStages: stri
       `Étape verrouillée : veuillez d'abord valider l'étape précédente (${prev}) avant de lancer "${target}".`,
     );
   }
+}
+
+function clampVideoBudget(value: unknown): number {
+  const f = DIALOGUE_SCENES_FORMAT;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(f.minBudgetUsd, Math.min(f.maxBudgetUsd, value))
+    : f.defaultBudgetUsd;
 }
 
 @Injectable()
@@ -78,7 +90,7 @@ export class ProjectsService {
     const project = await this.prisma.project.findUnique({
       where: { id },
       include: {
-        characters: { orderBy: { createdAt: 'asc' } },
+        characters: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
         scenes: { orderBy: { order: 'asc' } },
         thumbnails: { orderBy: { createdAt: 'asc' } },
         jobLogs: { orderBy: { createdAt: 'desc' }, take: 100 },
@@ -115,6 +127,7 @@ export class ProjectsService {
     qaMaxAutoRetries?: number;
     qaBudgetUsd?: number;
     qaMinScore?: number;
+    videoBudgetUsd?: number;
     presetId?: string;
     routingOverride?: unknown;
   }) {
@@ -127,10 +140,13 @@ export class ProjectsService {
     const projectFormat = ProjectFormatEnum.safeParse(body.projectFormat).success
       ? body.projectFormat!
       : 'FACELESS_NARRATION';
-    const defaultAudioMode = projectFormat === 'ANIMATED_SHORT' ? 'NATIVE_VIDEO' : 'SINGLE_TTS';
-    const audioMode = ProjectAudioModeEnum.safeParse(body.audioMode).success
-      ? body.audioMode!
-      : defaultAudioMode;
+    const dialogueScenes = isDialogueScenesFormat(projectFormat);
+    const defaultAudioMode = isDialogueFormat(projectFormat) ? 'NATIVE_VIDEO' : 'SINGLE_TTS';
+    // Scènes dialoguées : les voix sont tournées avec le clip, il n'y a pas d'autre mode.
+    const audioMode =
+      !dialogueScenes && ProjectAudioModeEnum.safeParse(body.audioMode).success
+        ? body.audioMode!
+        : defaultAudioMode;
     const viralFormula = ViralFormulaEnum.safeParse(body.viralFormula).success
       ? body.viralFormula!
       : 'CLASSIC_DRAMA';
@@ -143,8 +159,7 @@ export class ProjectsService {
     const bgmMood = BgmMoodEnum.safeParse(body.bgmMood).success
       ? body.bgmMood!
       : 'DRAMATIC_PIANO';
-    const defaultStyle =
-      projectFormat === 'ANIMATED_SHORT' ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM';
+    const defaultStyle = isDialogueFormat(projectFormat) ? 'FRUITS_PIXAR_CUTE' : 'CINEMATIC_REALISM';
     const characterStyleId = CharacterStyleIdEnum.safeParse(body.characterStyleId).success
       ? body.characterStyleId!
       : defaultStyle;
@@ -193,11 +208,15 @@ export class ProjectsService {
             ? Math.max(4, Math.min(9.5, body.qaMinScore))
             : 7.0,
         signaturePropEn: body.signaturePropEn?.trim() || null,
+        videoBudgetUsd: clampVideoBudget(body.videoBudgetUsd),
         endingCtaText:
           body.endingCtaText?.trim() ||
-          (projectFormat === 'ANIMATED_SHORT' ? 'ABONNE-TOI POUR LA PARTIE 2' : null),
-        characterSheetMode:
-          projectFormat === 'ANIMATED_SHORT' ? 'UNIFIED_SHEET' : 'INDIVIDUAL_PORTRAITS',
+          (dialogueScenes
+            ? DIALOGUE_SCENES_FORMAT.defaultEndingCta
+            : projectFormat === 'ANIMATED_SHORT'
+              ? 'ABONNE-TOI POUR LA PARTIE 2'
+              : null),
+        characterSheetMode: isDialogueFormat(projectFormat) ? 'UNIFIED_SHEET' : 'INDIVIDUAL_PORTRAITS',
         characterStyleId,
         customStylePrompt: body.customStylePrompt?.trim() || null,
         status: 'DRAFT',
@@ -235,6 +254,9 @@ export class ProjectsService {
       qaMaxAutoRetries?: number;
       qaBudgetUsd?: number;
       qaMinScore?: number;
+      videoBudgetUsd?: number;
+      hookTitleFr?: string | null;
+      hookKeywordFr?: string | null;
       signaturePropEn?: string | null;
       endingCtaText?: string | null;
       characterSheetMode?: string;
@@ -249,7 +271,7 @@ export class ProjectsService {
       fullScript?: string;
     },
   ) {
-    await this.getProject(id);
+    const current = await this.getProject(id);
     const data: Record<string, unknown> = {};
     if (typeof body.title === 'string' && body.title.trim()) {
       data.title = body.title.trim();
@@ -259,6 +281,18 @@ export class ProjectsService {
     }
     if (body.audioMode && ProjectAudioModeEnum.safeParse(body.audioMode).success) {
       data.audioMode = body.audioMode;
+    }
+    if (isDialogueScenesFormat((data.projectFormat as string) || current.projectFormat)) {
+      data.audioMode = 'NATIVE_VIDEO';
+    }
+    if (typeof body.videoBudgetUsd === 'number') {
+      data.videoBudgetUsd = clampVideoBudget(body.videoBudgetUsd);
+    }
+    if (body.hookTitleFr !== undefined) {
+      data.hookTitleFr = body.hookTitleFr?.trim() || null;
+    }
+    if (body.hookKeywordFr !== undefined) {
+      data.hookKeywordFr = body.hookKeywordFr?.trim() || null;
     }
     if (body.viralFormula && ViralFormulaEnum.safeParse(body.viralFormula).success) {
       data.viralFormula = body.viralFormula;
@@ -540,6 +574,9 @@ export class ProjectsService {
       dialogues?: DialogueLine[];
       sfxEn?: string;
       continueFromPrevious?: boolean;
+      startStateEn?: string | null;
+      endStateEn?: string | null;
+      cardTextFr?: string | null;
     },
   ) {
     const scene = await this.prisma.scene.findFirst({ where: { id: sceneId, projectId } });
@@ -588,10 +625,30 @@ export class ProjectsService {
         ...(typeof body.continueFromPrevious === 'boolean'
           ? { continueFromPrevious: body.continueFromPrevious }
           : {}),
+        ...(body.startStateEn !== undefined ? { startStateEn: body.startStateEn?.trim() || null } : {}),
+        ...(body.endStateEn !== undefined ? { endStateEn: body.endStateEn?.trim() || null } : {}),
+        ...(body.cardTextFr !== undefined ? { cardTextFr: body.cardTextFr?.trim() || null } : {}),
         // Invalidate cached audio if narration/dialogue changed
         ...(narrationChanged ? { audioKey: null, audioDurationMs: null, wordTimestamps: undefined } : {}),
       },
     });
+
+    // Scènes dialoguées : le clip déjà tourné dit encore l'ancien texte.
+    if (narrationChanged && scene.videoKey) {
+      const { projectFormat } = await this.prisma.project.findUniqueOrThrow({
+        where: { id: projectId },
+        select: { projectFormat: true },
+      });
+      if (isDialogueScenesFormat(projectFormat)) {
+        await this.prisma.scene.update({
+          where: { id: sceneId },
+          data: {
+            qaStatus: 'WARN',
+            qaIssues: ['Répliques modifiées après le tournage : régénérez ce clip.'],
+          },
+        });
+      }
+    }
 
     if (narrationChanged) {
       const allScenes = await this.prisma.scene.findMany({
@@ -621,7 +678,10 @@ export class ProjectsService {
     if (videoMode !== 'AI' && videoMode !== 'KEN_BURNS') {
       throw new BadRequestException('videoMode invalide (AI ou KEN_BURNS).');
     }
-    await this.getProject(projectId);
+    const project = await this.getProject(projectId);
+    if (videoMode === 'KEN_BURNS' && isDialogueScenesFormat(project.projectFormat)) {
+      throw new BadRequestException('Les scènes dialoguées ont besoin de clips parlants : Ken Burns est indisponible.');
+    }
     await this.prisma.scene.updateMany({
       where: { projectId },
       data: { videoMode },
@@ -815,7 +875,7 @@ export class ProjectsService {
     const parent = await this.prisma.project.findUnique({
       where: { id: parentId },
       include: {
-        characters: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+        characters: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }] },
         scenes: { orderBy: { order: 'asc' } },
       },
     });
@@ -864,8 +924,11 @@ export class ProjectsService {
           qaMaxAutoRetries: parent.qaMaxAutoRetries,
           qaBudgetUsd: parent.qaBudgetUsd,
           qaMinScore: parent.qaMinScore,
+          videoBudgetUsd: parent.videoBudgetUsd,
           signaturePropEn: parent.signaturePropEn,
-          endingCtaText: `ABONNE-TOI POUR LA PARTIE ${nextEpisode + 1}`,
+          endingCtaText: isDialogueScenesFormat(parent.projectFormat)
+            ? DIALOGUE_SCENES_FORMAT.defaultEndingCta
+            : `ABONNE-TOI POUR LA PARTIE ${nextEpisode + 1}`,
           characterSheetMode: parent.characterSheetMode,
           characterStyleId: parent.characterStyleId,
           customStylePrompt: parent.customStylePrompt,
@@ -1233,7 +1296,7 @@ export class ProjectsService {
     }
 
     const needsOrderedContinuity =
-      project.projectFormat === 'ANIMATED_SHORT' ||
+      isDialogueFormat(project.projectFormat) ||
       targets.some((s) => Boolean(s.continueFromPrevious));
 
     if (needsOrderedContinuity) {
@@ -1319,12 +1382,21 @@ export class ProjectsService {
       );
     }
 
-    const targets = forceAll
+    let targets = forceAll
       ? project.scenes
       : project.scenes.filter((s) => !s.videoKey || s.status === 'FAILED');
 
     if (targets.length === 0) {
       return { queued: false, message: 'Tous les clips vidéo sont déjà générés.', count: 0 };
+    }
+
+    if (isDialogueScenesFormat(project.projectFormat)) {
+      // Un second clic ne doit pas payer deux fois un clip déjà en cours.
+      targets = targets.filter((s) => s.status !== 'VIDEO_GENERATING');
+      if (targets.length === 0) {
+        return { queued: false, message: 'Ces clips sont déjà en cours de génération.', count: 0 };
+      }
+      await this.assertDialogueClipsAffordable(project, targets);
     }
 
     await this.prisma.project.update({
@@ -1367,6 +1439,15 @@ export class ProjectsService {
     if (!scene.imageKey) {
       throw new BadRequestException("Cette scène n'a pas encore d'image validée.");
     }
+    if (isDialogueScenesFormat(project.projectFormat)) {
+      if (videoMode === 'KEN_BURNS') {
+        throw new BadRequestException('Les scènes dialoguées ont besoin de clips parlants : Ken Burns est indisponible.');
+      }
+      if (scene.status === 'VIDEO_GENERATING') {
+        throw new BadRequestException('Ce clip est déjà en cours de génération.');
+      }
+      await this.assertDialogueClipsAffordable(project, [scene]);
+    }
 
     await this.prisma.scene.update({
       where: { id: sceneId },
@@ -1391,6 +1472,42 @@ export class ProjectsService {
     });
 
     return { queued: true, sceneId };
+  }
+
+  /** Refuse un lancement dont les répliques ne tiennent pas en 15 s, ou qui dépasse le plafond. */
+  private async assertDialogueClipsAffordable(
+    project: { id: string; videoResolution: string; videoBudgetUsd: number },
+    targets: Array<{ order: number; dialogues: unknown }>,
+  ): Promise<void> {
+    const problems = findBlockingDialogueProblems(
+      targets.map((s) => ({
+        order: s.order,
+        dialogues: Array.isArray(s.dialogues) ? (s.dialogues as DialogueLine[]) : [],
+      })),
+    );
+    if (problems.length > 0) {
+      throw new BadRequestException(`Corrigez les répliques avant de lancer les clips. ${problems.join(' ')}`);
+    }
+
+    const perClip = estimateCostUsd({
+      model: 'grok-imagine-video-1.5',
+      videoSeconds: DIALOGUE_SCENES_FORMAT.clipSeconds,
+      resolution: project.videoResolution,
+      inputImagesCount: 2,
+    });
+    const spent =
+      (
+        await this.prisma.jobLog.aggregate({
+          where: { projectId: project.id, stage: { in: ['VIDEO', 'VIDEO_QA'] } },
+          _sum: { costUsd: true },
+        })
+      )._sum.costUsd ?? 0;
+    const needed = perClip * targets.length;
+    if (spent + needed > project.videoBudgetUsd + 0.001) {
+      throw new BadRequestException(
+        `Plafond de dépense : ${targets.length} clip(s) coûtent environ ${needed.toFixed(2)} $, il reste ${Math.max(0, project.videoBudgetUsd - spent).toFixed(2)} $ sur ${project.videoBudgetUsd.toFixed(2)} $. Augmentez le plafond pour continuer.`,
+      );
+    }
   }
 
   // --- Étape 6 : Montage Final MP4 & Génération de Miniatures ---
@@ -1422,7 +1539,9 @@ export class ProjectsService {
       stage: 'EXPORT',
       status: 'RENDERING',
       progressPct: 15,
-      message: 'Assemblage FFmpeg (voix off, sous-titres dynamiques, musique duckée)...',
+      message: isDialogueScenesFormat(project.projectFormat)
+        ? 'Montage : voix des clips, accroche et sous-titres...'
+        : 'Assemblage FFmpeg (voix off, sous-titres dynamiques, musique duckée)...',
     });
 
     return { queued: true, stage: 'EXPORT' };

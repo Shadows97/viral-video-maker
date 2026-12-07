@@ -36,6 +36,9 @@ interface PricingRate {
   outputPer1M?: number;
   perImage?: number;
   perVideoSecond?: number;
+  /** Tarif à la seconde quand il dépend de la définition. */
+  perVideoSecondByResolution?: Record<string, number>;
+  perInputImage?: number;
 }
 
 const MODEL_PRICING: Record<string, PricingRate> = {
@@ -50,8 +53,13 @@ const MODEL_PRICING: Record<string, PricingRate> = {
   'grok-imagine-image-2.0': { perImage: 0.04 },
   'grok-imagine-image': { perImage: 0.04 },
   'grok-2-image': { perImage: 0.07 },
-  'grok-imagine-video-1.5': { perVideoSecond: 0.05 },
-  'grok-imagine-video-1.5-lite': { perVideoSecond: 0.03 },
+  // 720p mesuré sur l'API (usage.cost_in_usd_ticks) : 15 s + 2 images = 2,12 $.
+  'grok-imagine-video-1.5': {
+    perVideoSecond: 0.14,
+    perVideoSecondByResolution: { '480p': 0.08, '720p': 0.14 },
+    perInputImage: 0.01,
+  },
+  'grok-imagine-video-1.5-lite': { perVideoSecond: 0.02 },
   'grok-imagine-video': { perVideoSecond: 0.05 },
   'gemini-2.5-flash-preview-tts': { inputPer1M: 0.5, outputPer1M: 10.0 },
   'gemini-2.5-pro-preview-tts': { inputPer1M: 1.0, outputPer1M: 20.0 },
@@ -69,6 +77,8 @@ export function estimateCostUsd(params: {
   outputTokens?: number;
   imagesCount?: number;
   videoSeconds?: number;
+  resolution?: string;
+  inputImagesCount?: number;
 }): number {
   const rate = MODEL_PRICING[params.model];
   if (!rate) return 0;
@@ -84,7 +94,19 @@ export function estimateCostUsd(params: {
     total += params.imagesCount * rate.perImage;
   }
   if (rate.perVideoSecond && params.videoSeconds) {
-    total += params.videoSeconds * rate.perVideoSecond;
+    const perSecond =
+      (params.resolution && rate.perVideoSecondByResolution?.[params.resolution]) || rate.perVideoSecond;
+    total += params.videoSeconds * perSecond;
+  }
+  if (rate.perInputImage && params.inputImagesCount) {
+    total += params.inputImagesCount * rate.perInputImage;
   }
   return Math.round(total * 100000) / 100000;
+}
+
+/** xAI renvoie le coût réel en « ticks » : 10^10 ticks = 1 $. */
+export function usdFromXaiTicks(ticks: unknown): number | null {
+  return typeof ticks === 'number' && Number.isFinite(ticks) && ticks >= 0
+    ? Math.round((ticks / 1e10) * 100000) / 100000
+    : null;
 }

@@ -6,3 +6,6 @@ export * from './constants/prompts';
 export * from './constants/character-templates';
 export * from './constants/pricing';
 export * from './crypto';
+export * from './dialogue/dialogue-scenes';
+export * from './dialogue/clip-prompt';
+export * from './dialogue/alignment';

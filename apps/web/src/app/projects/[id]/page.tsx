@@ -91,7 +91,11 @@ export default function ProjectStudioPage() {
               <span>Statut : <strong className="text-violet-300">{project.status}</strong></span>
               <span>·</span>
               <span className="rounded-full border border-fuchsia-500/30 bg-fuchsia-950/30 px-2.5 py-0.5 text-[11px] font-medium text-fuchsia-200">
-                {project.projectFormat === 'ANIMATED_SHORT' ? 'Court-Métrage 3D Dialogué' : 'Faceless Narration'}
+                {project.projectFormat === 'DIALOGUE_SCENES'
+                  ? 'Scènes dialoguées'
+                  : project.projectFormat === 'ANIMATED_SHORT'
+                    ? 'Court-Métrage 3D Dialogué'
+                    : 'Faceless Narration'}
               </span>
               <span className="rounded-full border border-cyan-500/30 bg-cyan-950/30 px-2.5 py-0.5 text-[11px] font-medium text-cyan-200">
                 {project.audioMode === 'NATIVE_VIDEO'

@@ -1,5 +1,6 @@
 'use client';
 
+import { isDialogueFormat } from '@virale/shared';
 import { useState } from 'react';
 import {
   CheckCircle2,
@@ -236,7 +237,7 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
               <Repeat className="h-3.5 w-3.5 text-emerald-400" />
               <span>
                 Boucle fluide avec le début
-                {project.projectFormat === 'ANIMATED_SHORT' && (
+                {isDialogueFormat(project.projectFormat) && (
                   <span className="ml-1.5 text-[10px] text-amber-300">
                     (déconseillé si votre fin révèle un secret ailleurs)
                   </span>

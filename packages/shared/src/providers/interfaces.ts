@@ -174,6 +174,10 @@ export interface VideoRequest {
   sfxEn?: string;
   generateNativeAudio?: boolean;
   qaFeedbackHintEn?: string;
+  /** Consigne envoyée telle quelle, sans les ajouts automatiques du provider. */
+  promptOverride?: string;
+  /** Images de référence (fiche personnages), citées <IMAGE_1>… après l'image de départ. */
+  referenceImages?: ReferenceImageInput[];
 }
 
 export interface TTSRequest {

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Film, Loader2, RefreshCw, ShieldCheck, Zap } from 'lucide-react';
+import { DIALOGUE_SCENES_FORMAT, estimateCostUsd } from '@virale/shared';
 import { apiFetch, mediaUrl, ProjectDetailDto, SceneDto } from '@/lib/api';
 
 interface VideosStageViewProps {
@@ -16,6 +17,17 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
   const [motionDrafts, setMotionDrafts] = useState<Record<string, string>>({});
   const [onlyCheckFilter, setOnlyCheckFilter] = useState(false);
 
+  const isScenes = project.projectFormat === 'DIALOGUE_SCENES';
+  const clipCost = estimateCostUsd({
+    model: 'grok-imagine-video-1.5',
+    videoSeconds: DIALOGUE_SCENES_FORMAT.clipSeconds,
+    resolution: project.videoResolution || '720p',
+    inputImagesCount: 2,
+  });
+  const budget = project.videoBudgetUsd ?? DIALOGUE_SCENES_FORMAT.defaultBudgetUsd;
+  const spent = project.jobLogs
+    .filter((l) => l.stage === 'VIDEO' || l.stage === 'VIDEO_QA')
+    .reduce((acc, l) => acc + (l.costUsd || 0), 0);
   const total = project.scenes.length;
   const readyVideos = project.scenes.filter((s) => Boolean(s.videoKey)).length;
   const generatingAny = project.scenes.some((s) => s.status === 'VIDEO_GENERATING');
@@ -32,6 +44,7 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
     qaMaxAutoRetries?: number;
     qaBudgetUsd?: number;
     videoResolution?: '720p' | '480p';
+    videoBudgetUsd?: number;
   }) {
     await apiFetch(`/projects/${project.id}`, {
       method: 'PATCH',
@@ -102,7 +115,9 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
         <div>
           <h2 className="text-lg font-bold text-white">Étape 5 — Clips animés ({readyVideos}/{total})</h2>
           <p className="text-sm text-zinc-400">
-            Chaque image s’anime pendant 30 s à 2 min en arrière-plan. Si un clip présente un défaut, il est automatiquement signalé ou refait.
+            {isScenes
+              ? `Chaque scène devient un clip parlant de 15 s (environ ${clipCost.toFixed(2)} $). Le dialogue est réécouté : s’il est raté, une seconde prise est tournée. Les images, elles, sont à vérifier à l’œil.`
+              : 'Chaque image s’anime pendant 30 s à 2 min en arrière-plan. Si un clip présente un défaut, il est automatiquement signalé ou refait.'}
           </p>
         </div>
 
@@ -115,9 +130,9 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
           >
             {generatingAny ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
             {readyVideos === 0
-              ? `Animer les ${total} clips`
+              ? `Animer les ${total} clips${isScenes ? ` (≈ ${(clipCost * total).toFixed(2)} $)` : ''}`
               : readyVideos < total
-                ? `Continuer (${total - readyVideos} restants)`
+                ? `Continuer (${total - readyVideos} restants${isScenes ? `, ≈ ${(clipCost * (total - readyVideos)).toFixed(2)} $` : ''})`
                 : 'Tous les clips sont prêts'}
           </button>
 
@@ -156,6 +171,29 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
             Contrôle qualité automatique
           </label>
+          {isScenes && (
+            <label className="inline-flex items-center gap-1.5 text-zinc-300">
+              Plafond :
+              <select
+                value={budget}
+                onChange={(e) => handleUpdateQaConfig({ videoBudgetUsd: Number(e.target.value) })}
+                className="rounded border border-studio-border bg-studio-bg px-2 py-1 text-zinc-100"
+              >
+                {Array.from(new Set([8, 12, 15, 22, 30, 45, budget]))
+                  .sort((a, b) => a - b)
+                  .map((v) => (
+                    <option key={v} value={v}>
+                      {v} $
+                    </option>
+                  ))}
+              </select>
+              <span className={spent > budget - clipCost ? 'text-amber-300' : 'text-zinc-400'}>
+                dépensé : {spent.toFixed(2)} $
+              </span>
+            </label>
+          )}
+          {!isScenes && (
+          <>
           <label className="inline-flex items-center gap-1.5 text-zinc-400">
             Nouveaux essais auto :
             <select
@@ -180,6 +218,8 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
               <option value={3.0}>3.00 $</option>
             </select>
           </label>
+          </>
+          )}
         </div>
 
         {warnCount > 0 && (
@@ -255,7 +295,11 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
                         : 'bg-amber-500/90 text-zinc-950'
                     }`}
                   >
-                    Note {qaScoreStr ?? '—'}/10
+                    {isScenes
+                      ? scene.qaStatus === 'PASSED'
+                        ? 'Dialogue vérifié'
+                        : 'À écouter'
+                      : `Note ${qaScoreStr ?? '—'}/10`}
                   </span>
                 )}
               </div>
@@ -264,7 +308,7 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
                 <p className="line-clamp-2 text-xs text-zinc-200">{scene.narrationText}</p>
                 {Array.isArray(scene.qaIssues) && scene.qaIssues.length > 0 && (
                   <div className="rounded-lg border border-amber-500/30 bg-amber-950/25 px-2.5 py-1.5 text-[11px] text-amber-200">
-                    {scene.qaIssues.slice(0, 2).join(' · ')}
+                    {scene.qaIssues.slice(0, isScenes ? 4 : 2).join(' · ')}
                   </div>
                 )}
                 <details className="rounded-lg border border-studio-border/60 bg-studio-bg/40 px-2.5 py-1.5">
@@ -288,8 +332,9 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
                     className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-studio-border bg-studio-card px-2.5 py-1.5 text-xs font-semibold text-zinc-200 hover:border-violet-500 disabled:opacity-50"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Refaire le clip
+                    Refaire le clip{isScenes ? ` (≈ ${clipCost.toFixed(2)} $)` : ''}
                   </button>
+                  {!isScenes && (
                   <button
                     type="button"
                     disabled={isGen}
@@ -299,6 +344,7 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
                     <Zap className="h-3.5 w-3.5" />
                     Zoom léger
                   </button>
+                  )}
                 </div>
               </div>
             </div>

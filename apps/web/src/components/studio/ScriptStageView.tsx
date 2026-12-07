@@ -13,7 +13,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { countFrenchWords, DecisionSheet, DialogueLine, estimateSpeechSeconds, SceneTransition, ShotType, VisualBible } from '@virale/shared';
+import { countFrenchWords, DecisionSheet, DialogueLine, estimateSpeechSeconds, SceneTransition, ShotType, VisualBible, isDialogueFormat, countSpokenWords, DIALOGUE_SCENES_FORMAT } from '@virale/shared';
 import { apiFetch, ProjectDetailDto, SceneDto } from '@/lib/api';
 
 interface ScriptStageViewProps {
@@ -48,7 +48,14 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
     }
   }, [project.decisionSheet]);
 
-  const isAnimatedShort = project.projectFormat === 'ANIMATED_SHORT';
+  const isScenes = project.projectFormat === 'DIALOGUE_SCENES';
+  const isAnimatedShort = isDialogueFormat(project.projectFormat);
+  const [hookTitle, setHookTitle] = useState(project.hookTitleFr || '');
+  const [hookKeyword, setHookKeyword] = useState(project.hookKeywordFr || '');
+  useEffect(() => {
+    setHookTitle(project.hookTitleFr || '');
+    setHookKeyword(project.hookKeywordFr || '');
+  }, [project.hookTitleFr, project.hookKeywordFr]);
   const liveWordCount = project.scenes.length
     ? countFrenchWords(
         project.scenes
@@ -154,6 +161,19 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
     }
   }
 
+  async function handleSaveHook() {
+    setError(null);
+    try {
+      await apiFetch(`/projects/${project.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ hookTitleFr: hookTitle, hookKeywordFr: hookKeyword }),
+      });
+      await onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   async function handleSaveScene(scene: SceneDto) {
     const draft = sceneDrafts[scene.id];
     if (!draft) return;
@@ -214,7 +234,7 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-studio-border bg-studio-panel p-5">
         <div>
           <h2 className="text-lg font-bold text-white">
-            Étape 2 — Votre histoire &amp; découpage ({isAnimatedShort ? '12–16 scènes · > 60 s' : '16–18 scènes · > 60 s'})
+            Étape 2 — Votre histoire &amp; découpage ({isScenes ? '5 scènes de 15 s · > 60 s' : isAnimatedShort ? '12–16 scènes · > 60 s' : '16–18 scènes · > 60 s'})
           </h2>
           <p className="text-sm text-zinc-400">
             {isAnimatedShort
@@ -548,7 +568,7 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                   </label>
                   <label className="block">
                     <span className="mb-1 block text-xs font-medium text-fuchsia-300">
-                      Question finale affichée à l’écran (FR)
+                      {isScenes ? 'Texte de fin affiché à l’écran (FR)' : 'Question finale affichée à l’écran (FR)'}
                     </span>
                     <input
                       value={endingCtaText}
@@ -562,6 +582,38 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
             </div>
           </div>
         </details>
+      )}
+
+      {isScenes && project.scenes.length > 0 && (
+        <div className="grid gap-3 rounded-2xl border border-emerald-500/30 bg-studio-panel p-4 md:grid-cols-[1fr_200px_auto] md:items-end">
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-emerald-300">
+              Accroche affichée en gros au début (3 à 6 mots)
+            </span>
+            <input
+              value={hookTitle}
+              onChange={(e) => setHookTitle(e.target.value)}
+              className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-sm font-bold uppercase text-white focus:border-emerald-500 focus:outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-zinc-400">Mot en jaune</span>
+            <input
+              value={hookKeyword}
+              onChange={(e) => setHookKeyword(e.target.value)}
+              className="w-full rounded-lg border border-studio-border bg-studio-bg px-3 py-2 text-sm uppercase text-amber-300 focus:border-emerald-500 focus:outline-none"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={handleSaveHook}
+            disabled={hookTitle === (project.hookTitleFr || '') && hookKeyword === (project.hookKeywordFr || '')}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-40"
+          >
+            <Save className="h-3.5 w-3.5" />
+            Enregistrer
+          </button>
+        </div>
       )}
 
       {/* Scenes Script Table */}
@@ -579,7 +631,11 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
             const sceneWordCount = countFrenchWords(currentText);
             const durSec = Math.max(1, draft.estimatedDurationSec ?? scene.estimatedDurationSec ?? 5);
             const wordsPerSec = sceneWordCount / durSec;
-            const paceAlert = isAnimatedShort && (wordsPerSec > 2.6 || durSec < 3 || durSec > 8);
+            const spokenWords = currentDialogues.reduce((acc, d) => acc + countSpokenWords(d.line_fr), 0);
+            const paceAlert = isScenes
+              ? currentDialogues.length !== DIALOGUE_SCENES_FORMAT.linesPerScene ||
+                spokenWords > DIALOGUE_SCENES_FORMAT.maxWordsPerScene
+              : isAnimatedShort && (wordsPerSec > 2.6 || durSec < 3 || durSec > 8);
 
             const updateDialogues = (next: DialogueLine[]) => {
               const joined = next.map((d) => d.line_fr.trim()).filter(Boolean).join(' ');
@@ -606,7 +662,7 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                     <span className="rounded-md bg-zinc-800 px-2 py-0.5 text-[11px] font-semibold text-zinc-300">
                       {scene.beat}
                     </span>
-                    {isAnimatedShort && (
+                    {isAnimatedShort && !isScenes && (
                       <select
                         value={currentShotType}
                         onChange={(e) =>
@@ -630,8 +686,11 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                           : 'bg-zinc-900 text-zinc-400'
                       }`}
                     >
-                      ~{durSec} s · {wordsPerSec.toFixed(1)} mots/s
+                      {isScenes
+                        ? `15 s · ${currentDialogues.length} répliques · ${spokenWords} mots`
+                        : `~${durSec} s · ${wordsPerSec.toFixed(1)} mots/s`}
                     </span>
+                    {!isScenes && (
                     <button
                       type="button"
                       onClick={() =>
@@ -652,6 +711,7 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                     >
                       {currentTransition === 'FADE_BLACK' ? '◼ Fondu au noir' : '✂ Coupure nette'}
                     </button>
+                    )}
                     {isAnimatedShort && currentChars.length > 0 && (
                       <span className="rounded-md bg-fuchsia-600/20 px-2 py-0.5 text-[11px] font-medium text-fuchsia-300">
                         Persos : {currentChars.join(', ')}
@@ -770,10 +830,32 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                       placeholder="État / Tenue évolutive sur cette scène (EN) : ex. wearing torn muddy apron, glowing 95/100 forehead counter"
                       className="w-full rounded-lg border border-fuchsia-500/20 bg-studio-panel px-2.5 py-1.5 text-[11px] text-fuchsia-200 placeholder:text-zinc-500"
                     />
+                    {isScenes &&
+                      (
+                        [
+                          ['cardTextFr', 'Carton affiché au début de la scène (facultatif) : ex. 1 H PLUS TÔT'],
+                          ['startStateEn', 'État au début (EN) : qui est où, tenues, objets'],
+                          ['endStateEn', 'État à la fin (EN) : ce qui a changé'],
+                        ] as const
+                      ).map(([field, placeholder]) => (
+                        <input
+                          key={field}
+                          value={draft[field] ?? scene[field] ?? ''}
+                          onChange={(e) =>
+                            setSceneDrafts((prev) => ({
+                              ...prev,
+                              [scene.id]: { ...prev[scene.id], [field]: e.target.value },
+                            }))
+                          }
+                          placeholder={placeholder}
+                          className="w-full rounded-lg border border-emerald-500/20 bg-studio-panel px-2.5 py-1.5 text-[11px] text-zinc-200 placeholder:text-zinc-500"
+                        />
+                      ))}
                   </div>
                 )}
 
                 <div className="space-y-3">
+                  {!isScenes && (
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-semibold text-zinc-400">
                       {isAnimatedShort ? 'Texte affiché à l’écran (sous-titres)' : 'Texte raconté (voix off)'}
@@ -790,6 +872,7 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
                       className="w-full rounded-lg border border-studio-border bg-studio-bg p-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
                     />
                   </label>
+                  )}
 
                   <details className="rounded-lg border border-studio-border/60 bg-studio-bg/40 px-3 py-2">
                     <summary className="cursor-pointer text-[11px] font-medium text-zinc-400 hover:text-zinc-200">
@@ -843,7 +926,7 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
           </p>
           <p className="mt-1 text-xs text-zinc-500">
             Cliquez sur « Générer le scénario avec Grok » pour transformer votre source en storyboard viral de{' '}
-            {isAnimatedShort ? '13–15 scènes (> 60 s)' : '16–19 scènes (> 60 s)'}.
+            {isScenes ? '5 scènes de 15 s' : isAnimatedShort ? '13–15 scènes (> 60 s)' : '16–19 scènes (> 60 s)'}.
           </p>
         </div>
       )}

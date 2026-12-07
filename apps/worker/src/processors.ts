@@ -10,7 +10,10 @@ import {
   DecisionSheet,
   DEFAULT_SUBTITLE_STYLE,
   DialogueLine,
+  DIALOGUE_SCENES_FORMAT,
   getCharacterStylePreset,
+  isDialogueFormat,
+  isDialogueScenesFormat,
   IVideoProvider,
   NarrativeBeat,
   ProjectAudioMode,
@@ -28,6 +31,9 @@ import { ProviderRegistry } from './providers/provider-registry';
 import { probeMediaDurationMs } from './providers/implementations/tts/edge-tts.provider';
 import { ElevenLabsProvider } from './providers/implementations/tts/elevenlabs.provider';
 import { evaluateGeneratedClipQa } from './qa/clip-qa';
+import { animateDialogueScene } from './dialogue/animate-dialogue-scene';
+import { renderDialogueProject } from './dialogue/render-dialogue-project';
+import { retrySpendUsd } from './utils/retry-spend';
 import { WorkerStorage } from './utils/storage';
 import {
   getDecryptedProviderKey,
@@ -128,12 +134,14 @@ export class PipelineProcessors {
       stage: 'SCRIPT',
       status: 'SCRIPTING',
       progressPct: 25,
-      message: `Rédaction de l’histoire (${projectFormat === 'ANIMATED_SHORT' ? 'Mini-film dialogué' : 'Voix off'}) via ${modelUsed}...`,
+      message: `Rédaction de l’histoire (${isDialogueScenesFormat(projectFormat) ? 'Scènes dialoguées' : projectFormat === 'ANIMATED_SHORT' ? 'Mini-film dialogué' : 'Voix off'}) via ${modelUsed}...`,
     });
 
     try {
-      const systemPrompt =
-        projectFormat === 'ANIMATED_SHORT'
+      // Les scènes dialoguées ont leurs propres règles, distinctes des consignes réglables.
+      const systemPrompt = isDialogueScenesFormat(projectFormat)
+        ? undefined
+        : projectFormat === 'ANIMATED_SHORT'
           ? appSetting?.dialogueScriptSystemPrompt || undefined
           : appSetting?.scriptSystemPrompt || undefined;
 
@@ -164,7 +172,9 @@ export class PipelineProcessors {
 
       await recordJobLog({ projectId, stage: 'SCRIPT', usage: result.usage });
 
-      const defaultVideoMode = routing.video.provider === 'ffmpeg-ken-burns' ? 'KEN_BURNS' : 'AI';
+      const dialogueScenes = isDialogueScenesFormat(projectFormat);
+      const defaultVideoMode =
+        !dialogueScenes && routing.video.provider === 'ffmpeg-ken-burns' ? 'KEN_BURNS' : 'AI';
       const epNum = project.episodeNumber ?? 1;
       const rawCaption = result.data.publish_caption_fr?.trim() || `${result.data.title_fr || project.title}`;
       const needsPartPrefix = Boolean(project.isPartOneCliffhanger || epNum > 1);
@@ -199,7 +209,11 @@ export class PipelineProcessors {
               ? (result.data.review_summary as unknown as object)
               : undefined,
             signaturePropEn: result.data.signature_prop_en || project.signaturePropEn || null,
-            endingCtaText: result.data.ending_cta_fr || project.endingCtaText || null,
+            endingCtaText: dialogueScenes
+              ? project.endingCtaText || result.data.ending_cta_fr || DIALOGUE_SCENES_FORMAT.defaultEndingCta
+              : result.data.ending_cta_fr || project.endingCtaText || null,
+            hookTitleFr: result.data.hook_title_fr?.trim() || null,
+            hookKeywordFr: result.data.hook_keyword_fr?.trim() || null,
             status: 'SCRIPT_READY',
             currentStage: 'SCRIPT',
             progressPct: 100,
@@ -222,16 +236,19 @@ export class PipelineProcessors {
             characterStateOverrideEn: s.character_state_override_en || null,
             transitionOut: s.transition_out || 'CUT',
             continueFromPrevious: Boolean(s.continue_from_previous),
+            startStateEn: s.start_state_en || null,
+            endStateEn: s.end_state_en || null,
+            cardTextFr: s.card_fr?.trim() || null,
             videoMode: defaultVideoMode,
             status: 'PENDING',
           })),
         });
 
-        // Pre-seed cast options from cast_plan if returned in ANIMATED_SHORT mode (skip if Sequel already cloned parent cast)
+        // Pre-seed cast options from cast_plan if returned for a dialogue format (skip if Sequel already cloned parent cast)
         const existingCastCount = await tx.characterOption.count({ where: { projectId } });
         const preserveClonedCast = Boolean(project.parentProjectId && existingCastCount > 0);
         if (
-          projectFormat === 'ANIMATED_SHORT' &&
+          isDialogueFormat(projectFormat) &&
           !preserveClonedCast &&
           result.data.cast_plan &&
           result.data.cast_plan.length > 0
@@ -281,7 +298,7 @@ export class PipelineProcessors {
       where: { id: projectId },
       include: {
         scenes: { orderBy: { order: 'asc' } },
-        characters: { orderBy: { createdAt: 'asc' } },
+        characters: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
       },
     });
     if (!project.fullScript || !project.visualBible) {
@@ -318,9 +335,8 @@ export class PipelineProcessors {
           customStylePrompt: project.customStylePrompt || undefined,
           expectedCharacterNames: sceneCharNames,
           signaturePropEn: project.signaturePropEn || undefined,
-          count: projectFormat === 'ANIMATED_SHORT' ? Math.max(3, Math.min(sceneCharNames.length || 4, 5)) : 3,
-          systemPrompt:
-            projectFormat === 'ANIMATED_SHORT' ? undefined : appSetting?.characterSystemPrompt || undefined,
+          count: isDialogueFormat(projectFormat) ? Math.max(3, Math.min(sceneCharNames.length || 4, 5)) : 3,
+          systemPrompt: isDialogueFormat(projectFormat) ? undefined : appSetting?.characterSystemPrompt || undefined,
         },
         { apiKey: scriptKey, model: routing.script.model },
       );
@@ -343,7 +359,7 @@ export class PipelineProcessors {
             vocalProfileEn: p.vocal_profile_en || null,
             voiceId: p.voice_id || (idx === 0 ? 'fr-FR-EloiseNeural' : 'fr-FR-HenriNeural'),
             isPrimary: Boolean(p.is_primary || idx === 0),
-            isSelected: projectFormat === 'ANIMATED_SHORT',
+            isSelected: isDialogueFormat(projectFormat),
             status: 'GENERATING',
           },
         });
@@ -448,7 +464,7 @@ export class PipelineProcessors {
       where: { id: projectId },
       include: {
         scenes: { orderBy: { order: 'asc' } },
-        characters: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+        characters: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }] },
       },
     });
     if (!project.fullScript || !project.visualBible) {
@@ -473,7 +489,10 @@ export class PipelineProcessors {
     );
 
     const selectedChars = project.characters.filter((c) => c.isSelected);
-    const sheetChars = (selectedChars.length > 0 ? selectedChars : project.characters).slice(0, 3);
+    const sheetChars = (selectedChars.length > 0 ? selectedChars : project.characters).slice(
+      0,
+      isDialogueScenesFormat(project.projectFormat) ? DIALOGUE_SCENES_FORMAT.maxCharacters : 3,
+    );
 
     try {
       const res = await scriptProvider.draftCharacterSheetPrompt(
@@ -493,7 +512,9 @@ export class PipelineProcessors {
             consistencyTokensEn: c.consistencyTokensEn,
             isPrimary: c.isPrimary,
           })),
-          signaturePropEn: project.signaturePropEn || undefined,
+          signaturePropEn: isDialogueScenesFormat(project.projectFormat)
+            ? undefined
+            : project.signaturePropEn || undefined,
         },
         { apiKey, model: routing.script.model },
       );
@@ -625,7 +646,7 @@ export class PipelineProcessors {
       prisma.project.findUniqueOrThrow({
         where: { id: projectId },
         include: {
-          characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+          characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }] },
         },
       }),
       prisma.scene.findUniqueOrThrow({ where: { id: sceneId } }),
@@ -659,12 +680,21 @@ export class PipelineProcessors {
       if (useUnifiedSheet && project.characterSheetImageKey) {
         try {
           const sheetBuf = await this.storage.downloadBuffer(project.characterSheetImageKey);
-          const orderedSheetChars = project.characters.slice(0, 3);
+          const orderedSheetChars = project.characters.slice(
+            0,
+            isDialogueScenesFormat(project.projectFormat) ? DIALOGUE_SCENES_FORMAT.maxCharacters : 3,
+          );
+          const slotNames =
+            orderedSheetChars.length >= 5
+              ? ['Far left', 'Left of center', 'Center', 'Right of center', 'Far right']
+              : orderedSheetChars.length === 4
+                ? ['Far left', 'Left of center', 'Right of center', 'Far right']
+                : ['Far left', 'Center', 'Far right'];
           const slotDesc =
             orderedSheetChars.length > 0
               ? orderedSheetChars
                   .map((c, idx) => {
-                    const slot = idx === 0 ? 'Far left' : idx === 1 ? 'Center' : 'Far right';
+                    const slot = slotNames[idx] || 'Far right';
                     return `${slot} = "${c.name}" (${c.consistencyTokensEn})`;
                   })
                   .join('; ')
@@ -684,7 +714,7 @@ export class PipelineProcessors {
           }
 
           referenceImages.push({
-            label: `Master Character Reference Sheet (3 positions left-to-right: ${slotDesc}). STRICTLY depict EVERY character listed for this scene (${requiredCharsText}) matching their exact slot face and outfit, and omit anyone not in this scene`,
+            label: `Master Character Reference Sheet (${Math.max(orderedSheetChars.length, 1)} positions left-to-right: ${slotDesc}). STRICTLY depict EVERY character listed for this scene (${requiredCharsText}) matching their exact slot face and outfit, and omit anyone not in this scene`,
             buffer: sheetBuf,
             mimeType: project.characterSheetImageKey.endsWith('.jpg') ? 'image/jpeg' : 'image/png',
           });
@@ -755,8 +785,10 @@ export class PipelineProcessors {
       const stateOverrideDirective = scene.characterStateOverrideEn?.trim()
         ? ` MANDATORY SCENE PHYSICAL/OUTFIT STATE OVERRIDE (apply only for this shot while keeping exact face/identity): ${stripFrenchAccents(scene.characterStateOverrideEn)}.`
         : '';
-      const shotFramingHint =
-        scene.shotType === 'ACTION_INSERT'
+      // Scènes dialoguées : tous les interlocuteurs visibles dès l'image de départ, le clip part d'elle.
+      const shotFramingHint = isDialogueScenesFormat(project.projectFormat)
+        ? ` Framing: medium shot with every character of this scene visible, faces large and readable in the upper-middle of the frame, mid-action.${scene.startStateEn ? ` Starting state: ${stripFrenchAccents(scene.startStateEn)}.` : ''}`
+        : scene.shotType === 'ACTION_INSERT'
           ? ' Framing: close-up action insert focusing on hands, object, receipt, or forehead detail in context.'
           : scene.shotType === 'TWO_SHOT'
             ? ' Framing: medium two-shot showing both characters interacting with clear 15% headroom.'
@@ -794,7 +826,11 @@ export class PipelineProcessors {
           visualBible: (project.visualBible as VisualBible) || undefined,
           artDirectionOverrideEn: activeArtDirection || undefined,
           characterTokens: combinedTokens || undefined,
-          signaturePropEn: isPrimaryInScene ? project.signaturePropEn || undefined : undefined,
+          // Scènes dialoguées : les objets viennent de l'état de début de chaque scène.
+          signaturePropEn:
+            !isDialogueScenesFormat(project.projectFormat) && isPrimaryInScene
+              ? project.signaturePropEn || undefined
+              : undefined,
           referenceImages: referenceImages.length > 0 ? referenceImages : undefined,
           aspectRatio: '9:16',
         },
@@ -986,6 +1022,9 @@ export class PipelineProcessors {
       resolveProjectRouting(projectId),
     ]);
 
+    // Les scènes dialoguées gardent les voix tournées avec le clip.
+    if (isDialogueScenesFormat(project.projectFormat)) return;
+
     const defaultVoice = routing.tts.voice || 'fr-FR-HenriNeural';
     const rate = routing.tts.rate || '+5%';
     const isMultiVoice =
@@ -1175,6 +1214,10 @@ export class PipelineProcessors {
       }),
       prisma.scene.findUniqueOrThrow({ where: { id: sceneId } }),
     ]);
+    if (isDialogueScenesFormat(project.projectFormat)) {
+      await animateDialogueScene({ registry: this.registry, storage: this.storage }, projectId, sceneId);
+      return;
+    }
     if (!scene.imageKey) {
       throw new Error(`Scène ${scene.order} sans image.`);
     }
@@ -1336,11 +1379,13 @@ export class PipelineProcessors {
           break;
         }
 
-        const spentAgg = await prisma.jobLog.aggregate({
-          where: { projectId, stage: { in: ['VIDEO', 'VIDEO_QA'] } },
-          _sum: { costUsd: true },
+        // Le budget QA ne concerne que les relances : la première prise de chaque scène n'y compte pas.
+        const videoLogs = await prisma.jobLog.findMany({
+          where: { projectId, stage: 'VIDEO' },
+          orderBy: { createdAt: 'asc' },
+          select: { sceneId: true, costUsd: true },
         });
-        const spentSoFar = spentAgg._sum.costUsd ?? 0;
+        const spentSoFar = retrySpendUsd(videoLogs);
         if (spentSoFar + (result.usage.costUsd || 0.25) > qaBudgetUsd) {
           console.warn(
             `[ClipQA] Scène ${scene.order}: score=${qaRes.score} (< ${qaMinScore}) mais budget QA (${spentSoFar.toFixed(2)}\$/${qaBudgetUsd.toFixed(2)}\$) atteint, conservation du clip.`,
@@ -1425,6 +1470,14 @@ export class PipelineProcessors {
   }
 
   async handleRenderProject(projectId: string): Promise<void> {
+    const { projectFormat } = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      select: { projectFormat: true },
+    });
+    if (isDialogueScenesFormat(projectFormat)) {
+      await renderDialogueProject({ storage: this.storage }, projectId);
+      return;
+    }
     const workDir = mkdtempSync(join(tmpdir(), `virale-render-${projectId}-`));
     try {
       const initialProject = await prisma.project.findUniqueOrThrow({
@@ -1720,7 +1773,7 @@ export class PipelineProcessors {
   async handleProposeThumbnails(projectId: string): Promise<void> {
     const project = await prisma.project.findUniqueOrThrow({
       where: { id: projectId },
-      include: { characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] } },
+      include: { characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }] } },
     });
     if (!project.fullScript || !project.visualBible) {
       throw new Error('Scénario requis pour proposer des miniatures.');
@@ -1782,7 +1835,7 @@ export class PipelineProcessors {
       prisma.project.findUniqueOrThrow({
         where: { id: projectId },
         include: {
-          characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }], take: 3 },
+          characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }], take: 3 },
         },
       }),
       prisma.thumbnailOption.findUniqueOrThrow({ where: { id: thumbnailId } }),

@@ -4,6 +4,7 @@ import {
   MediaAsset,
   ProviderExecutionContext,
   ProviderResult,
+  usdFromXaiTicks,
   VideoRequest,
 } from '@virale/shared';
 import { downloadBinary, getXaiBaseUrl, xaiFetchJson } from './xai-client';
@@ -21,6 +22,7 @@ interface VideoStatusResponse {
   };
   url?: string;
   error?: string | { message?: string };
+  usage?: { cost_in_usd_ticks?: number };
 }
 
 export class XaiVideoProvider implements IVideoProvider {
@@ -34,23 +36,31 @@ export class XaiVideoProvider implements IVideoProvider {
     const model = ctx.model || 'grok-imagine-video-1.5';
     const baseUrl = getXaiBaseUrl(ctx.baseUrl);
     const startedAt = Date.now();
-    const duration = Math.max(3, Math.min(Math.round(req.durationSec || 5), 12));
+    const duration = Math.max(3, Math.min(Math.round(req.durationSec || 5), 15));
 
     const dataUrl = `data:${req.imageMimeType || 'image/png'};base64,${req.imageBuffer.toString('base64')}`;
+    const references = (req.referenceImages || []).map((r) => ({
+      url: `data:${r.mimeType};base64,${r.buffer.toString('base64')}`,
+    }));
+    const resolution = req.resolution === '480p' ? '480p' : '720p';
 
     console.log(
       `[xAI Video] Submitting scene=${req.sceneIndex ?? '?'} model=${model} duration=${duration}s nativeAudio=${Boolean(req.generateNativeAudio)}`,
     );
 
-    const maxWaitMs = 360_000;
+    const maxWaitMs = duration > 12 ? 600_000 : 360_000;
     const pollIntervalMs = 4_000;
     let videoUrl: string | undefined;
     let finalDurationSec = duration;
     let lastModerationErr: unknown;
+    let billedUsd: number | null = null;
 
     for (let modAttempt = 0; modAttempt <= 2; modAttempt++) {
-      const promptForAttempt =
-        modAttempt === 0
+      const promptForAttempt = req.promptOverride
+        ? modAttempt === 0
+          ? req.promptOverride
+          : this.sanitizeFamilyAdventureText(req.promptOverride, modAttempt === 2)
+        : modAttempt === 0
           ? this.buildVideoPrompt(req)
           : this.buildModerationSafePrompt(req, modAttempt as 1 | 2);
 
@@ -64,12 +74,14 @@ export class XaiVideoProvider implements IVideoProvider {
               model,
               prompt: promptForAttempt,
               image: { url: dataUrl },
+              ...(references.length > 0 ? { reference_images: references } : {}),
               duration,
               aspect_ratio: req.aspectRatio || '9:16',
-              resolution: req.resolution === '480p' ? '480p' : '720p',
+              resolution,
             },
             timeoutMs: 60_000,
-            maxAttempts: 2,
+            // Un envoi long rejoué à l'aveugle peut être facturé deux fois.
+            maxAttempts: req.promptOverride ? 1 : 2,
           },
         );
 
@@ -94,6 +106,7 @@ export class XaiVideoProvider implements IVideoProvider {
             if (statusRes.video?.duration) {
               finalDurationSec = statusRes.video.duration;
             }
+            billedUsd = usdFromXaiTicks(statusRes.usage?.cost_in_usd_ticks);
             break;
           }
           if (st === 'failed' || st === 'error' || st === 'cancelled') {
@@ -144,7 +157,14 @@ export class XaiVideoProvider implements IVideoProvider {
         provider: this.name,
         model,
         videoSeconds: finalDurationSec,
-        costUsd: estimateCostUsd({ model, videoSeconds: finalDurationSec }),
+        costUsd:
+          billedUsd ??
+          estimateCostUsd({
+            model,
+            videoSeconds: finalDurationSec,
+            resolution,
+            inputImagesCount: 1 + references.length,
+          }),
         durationMs: Date.now() - startedAt,
       },
     };

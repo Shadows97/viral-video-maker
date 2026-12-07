@@ -18,7 +18,14 @@ export type StoryboardIssueCode =
   | 'MISSING_REACTION_SHOT'
   | 'EMPTY_DIALOGUE_SCENE'
   | 'ROBOTIC_NARRATION_DIALOGUE'
-  | 'TOO_FEW_SCENES_FOR_PACING';
+  | 'TOO_FEW_SCENES_FOR_PACING'
+  | 'WRONG_SCENE_COUNT'
+  | 'WRONG_LINE_COUNT'
+  | 'LINE_TOO_LONG'
+  | 'WEAK_HOOK_LINE'
+  | 'BAD_HOOK_TITLE'
+  | 'TOO_MUCH_SILENCE'
+  | 'MISSING_SCENE_STATE';
 
 export interface StoryboardIssue {
   sceneIndex: number;

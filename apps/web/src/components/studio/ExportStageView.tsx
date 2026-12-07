@@ -14,7 +14,7 @@ import {
   Sparkles,
   Type,
 } from 'lucide-react';
-import { BgmMood, DEFAULT_SUBTITLE_STYLE } from '@virale/shared';
+import { BgmMood, DEFAULT_SUBTITLE_STYLE, isDialogueFormat } from '@virale/shared';
 import { apiFetch, mediaUrl, MusicAssetDto, ProjectDetailDto, ThumbnailOptionDto } from '@/lib/api';
 
 interface ExportStageViewProps {
@@ -447,7 +447,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
                   <Download className="h-4 w-4" />
                   Télécharger la vidéo
                 </a>
-                {project.projectFormat === 'ANIMATED_SHORT' && (
+                {isDialogueFormat(project.projectFormat) && (
                   <button
                     type="button"
                     disabled={busySequel}
@@ -462,7 +462,7 @@ export function ExportStageView({ project, musicAssets, onRefresh }: ExportStage
             </div>
           )}
 
-          {!project.finalVideoKey && project.projectFormat === 'ANIMATED_SHORT' && (
+          {!project.finalVideoKey && isDialogueFormat(project.projectFormat) && (
             <button
               type="button"
               disabled={busySequel}

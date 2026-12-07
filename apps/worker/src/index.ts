@@ -77,7 +77,8 @@ async function bootstrap() {
       async (job) => {
         await processors.handleAnimateScene(job.data.projectId, job.data.sceneId);
       },
-      { connection: redisConnection, concurrency: videoConcurrency },
+      // Un clip interrompu (redémarrage) échoue au lieu d'être rejoué, donc repayé.
+      { connection: redisConnection, concurrency: videoConcurrency, maxStalledCount: 0 },
     ),
     new Worker(
       QUEUE_NAMES.RENDER,
