@@ -75,7 +75,11 @@ async function bootstrap() {
     new Worker(
       QUEUE_NAMES.VIDEOS,
       async (job) => {
-        await processors.handleAnimateScene(job.data.projectId, job.data.sceneId);
+        if (job.name === 'animate-dialogue-chain') {
+          await processors.handleAnimateDialogueChain(job.data.projectId, job.data.sceneIds || []);
+        } else {
+          await processors.handleAnimateScene(job.data.projectId, job.data.sceneId);
+        }
       },
       // Un clip interrompu (redémarrage) échoue au lieu d'être rejoué, donc repayé.
       { connection: redisConnection, concurrency: videoConcurrency, maxStalledCount: 0 },
@@ -127,6 +131,15 @@ async function bootstrap() {
 
   for (const w of workers) {
     w.on('failed', (job, err) => {
+      // Chaîne interrompue (redémarrage) : libérer les scènes restées « en cours ».
+      if (job?.name === 'animate-dialogue-chain') {
+        void prisma.scene
+          .updateMany({
+            where: { id: { in: job.data.sceneIds || [] }, status: 'VIDEO_GENERATING' },
+            data: { status: 'FAILED', errorLog: 'Génération interrompue : relancez ce clip.' },
+          })
+          .catch((e) => console.error('[Worker] Libération des scènes impossible :', e.message));
+      }
       console.error(`[Worker:${w.name}] Job ${job?.id} (${job?.name}) failed:`, err.message);
     });
     w.on('completed', (job) => {

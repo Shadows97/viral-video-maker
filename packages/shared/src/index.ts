@@ -8,4 +8,5 @@ export * from './constants/pricing';
 export * from './crypto';
 export * from './dialogue/dialogue-scenes';
 export * from './dialogue/clip-prompt';
+export * from './dialogue/continuity';
 export * from './dialogue/alignment';

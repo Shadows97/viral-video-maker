@@ -68,7 +68,8 @@ export async function xaiChatJson(params: {
         { role: 'user', content: params.userPrompt },
       ],
     },
-    timeoutMs: 180_000,
+    // Un modèle qui raisonne met plusieurs minutes sur un scénario complet.
+    timeoutMs: /reasoning/i.test(params.model) ? 420_000 : 180_000,
     maxAttempts: 2,
   });
 

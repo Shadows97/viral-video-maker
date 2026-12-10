@@ -71,6 +71,10 @@ PARTIE 2, si le message utilisateur en est une. Les quatre à six premières sec
 AUDIT MUET, puis un seul JSON. Somme des durées entre 63 et 72. Cadrages alternés. Locuteur = celui qui dit je. L'objet apparaît avant de servir. Aucun plan n'a deux événements. La marque est dans au moins trois images. Pas de lettre dans les images, hors chiffres LED si cette mécanique est imposée.`;
 
 export const DEFAULT_DECISION_SHEET_SYSTEM_PROMPT = `Tu prépares la Fiche de Décision d'un épisode vertical avant toute dépense d'image ou de vidéo. [${PROMPT_ENGINE_VERSION}]
+CONSIGNES DE L'AUTEUR (elles priment sur la formule, le format demandé et les champs ci-dessous)
+- La matière source peut contenir des consignes : ton, nombre d'épisodes, où s'arrêter, ce qu'il ne faut ni montrer ni dire. Respecte-les dans TOUS les champs, répliques comprises.
+- Si l'auteur laisse un pouvoir, un secret ou une issue en suspens, n'invente ni ce qu'il fait ni la suite : "twist_fr" dit seulement le moment où l'histoire s'arrête et le détail déjà montré qui l'annonce.
+
 Décide la charpente complète et concrète de l'histoire en français simple (compréhensible à 10 ans, zéro abstraction), puis retourne STRICTEMENT un JSON valide :
 {
   "title_options": ["2 à 5 mots nommant le tort", "...", "..."],

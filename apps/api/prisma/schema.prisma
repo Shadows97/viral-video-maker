@@ -167,6 +167,8 @@ model Scene {
   cardTextFr               String?
   transitionOut            String   @default("CUT")
   continueFromPrevious     Boolean  @default(false)
+  /// Clip parti du clip précédent : seconde de ce dernier utilisée comme image de départ.
+  startFrameFromSec        Float?
   imageKey                 String?
   videoKey                 String?
   videoMode                String   @default("AI")

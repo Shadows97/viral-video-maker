@@ -59,6 +59,7 @@ export const BgmMoodEnum = z.enum([
   'FAIRY_WONDER',
   'SUSPENSE_PAD',
   'LIGHT_PLUCK',
+  'TENSE_PULSE',
 ]);
 export type BgmMood = z.infer<typeof BgmMoodEnum>;
 
@@ -232,6 +233,19 @@ export const StructuredStoryboardSchema = z.object({
   ending_cta_fr: z.string().optional().default(''),
   hook_title_fr: optionalText,
   hook_keyword_fr: optionalText,
+  hook_options_fr: z
+    .array(
+      z.object({
+        text: z.string(),
+        archetype: z.string().optional(),
+        clarity: z.coerce.number().optional(),
+        curiosity: z.coerce.number().optional(),
+        emotion: z.coerce.number().optional(),
+        fit: z.coerce.number().optional(),
+      }),
+    )
+    .optional()
+    .default([]),
   publish_caption_fr: z.string().optional().default(''),
   publish_hashtags: z.array(z.string()).optional().default([]),
   bgm_mood: BgmMoodEnum.optional().default('DRAMATIC_PIANO'),

@@ -26,6 +26,10 @@ import {
   isDialogueFormat,
   isDialogueScenesFormat,
   lintDialogueScenes,
+  completeScenePresence,
+  dropFalseCards,
+  pickHook,
+  rankHookOptions,
   lintStoryboard,
   ProviderExecutionContext,
   ProviderResult,
@@ -99,7 +103,7 @@ Niche (${niche.labelFr}) : ${niche.promptInjectionFr}
 Sécurité légale : ${niche.safetyGuardEn}
 ${formula ? `Formule (${formula.name}) : ${formula.scriptDirectiveFr}` : ''}${formulaExtra}${twistLine}${mechanicLine}${partLine}
 
-Matière source :
+Matière source (ses consignes d’auteur priment) :
 """
 ${req.sourceContent}
 """`;
@@ -335,7 +339,7 @@ ${JSON.stringify(parsed, null, 2)}`,
       totalOut += res.outputTokens || 0;
       const check = StructuredStoryboardSchema.safeParse(res.json);
       if (!check.success) return { error: JSON.stringify(check.error.flatten()) };
-      const normalized = normalizeStoryboardComputedFields(check.data);
+      const normalized = dropFalseCards(completeScenePresence(normalizeStoryboardComputedFields(check.data)));
       return {
         storyboard: {
           ...normalized,
@@ -389,7 +393,15 @@ ${JSON.stringify(parsed, null, 2)}`,
     }
 
     return {
-      data: { ...storyboard, review_summary: { appliedDoctorPass, changes, remainingIssues: issues } },
+      data: {
+        ...pickHook(storyboard),
+        review_summary: {
+          appliedDoctorPass,
+          changes,
+          remainingIssues: lintDialogueScenes(pickHook(storyboard)),
+          hookOptions: rankHookOptions(storyboard),
+        },
+      },
       usage: {
         provider: this.name,
         model,
@@ -420,9 +432,9 @@ ${JSON.stringify(parsed, null, 2)}`,
         ? `SUITE : la scène 1 répond à la question laissée ouverte, avec les mêmes personnages.\nÉpisode précédent :\n${req.previousEpisodeContext.trim()}`
         : '',
       req.decisionSheet
-        ? `Fiche de décision validée (titre, lieu, retournement et casting à respecter ; le découpage reste de 5 scènes) :\n${JSON.stringify(req.decisionSheet)}`
+        ? `Fiche de décision validée (titre, lieu, retournement et casting à respecter ; le découpage reste de 5 scènes ; le casting de la fiche ne dispense pas d’ajouter au "cast_plan" l’antagoniste ou la créature visible ; là où la fiche contredit les consignes de l’auteur, ce sont les consignes qui comptent) :\n${JSON.stringify(req.decisionSheet)}`
         : '',
-      `Histoire source :\n"""\n${req.sourceContent}\n"""`,
+      `Histoire source (ses consignes d’auteur priment) :\n"""\n${req.sourceContent}\n"""`,
       `Retourne STRICTEMENT un objet JSON au format exact :\n${DIALOGUE_SCENES_JSON_SHAPE}`,
     ];
     return blocks.filter(Boolean).join('\n\n');
@@ -739,6 +751,7 @@ Format JSON strict :
 CHOSEN VISUAL STYLE (${stylePreset.id}):
 ${activeArtDirection}
 - ${backdropRule}${sheetFruitRuleEn}
+- A monster, demon or creature antagonist listed in the profiles keeps its own nature (never turn it into a fruit) and is drawn clearly taller than the others.
 - Write 100% in natural English ONLY (ASCII letters only, strip French accents).`;
 
     const lockedProfilesBlock =

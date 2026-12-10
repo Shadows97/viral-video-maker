@@ -20,8 +20,21 @@ export type SubtitleStyle = z.infer<typeof SubtitleStyleSchema>;
 export const StageRouteSchema = z.object({
   provider: z.string().min(1),
   model: z.string().optional(),
+  /** Étapes qui demandent de la réflexion (fiche de décision, scénario). */
+  reasoningModel: z.string().optional(),
   fallback: z.string().nullable().optional(),
 });
+
+export const DEFAULT_REASONING_SCRIPT_MODEL = 'grok-4.20-0309-reasoning';
+
+/**
+ * Modèle des étapes d'écriture (fiche de décision, scénario) : un modèle qui raisonne,
+ * sauf si le réglage en désigne un autre. Les tâches rapides gardent `model`.
+ */
+export function reasoningModelFor(route: { provider: string; model?: string; reasoningModel?: string }): string | undefined {
+  if (route.reasoningModel?.trim()) return route.reasoningModel.trim();
+  return route.provider === 'xai' ? DEFAULT_REASONING_SCRIPT_MODEL : route.model;
+}
 
 export const TtsRouteSchema = z.object({
   provider: z.string().min(1).default('edge-tts'),
@@ -47,6 +60,7 @@ export const PipelineRoutingConfigSchema = z.object({
   script: StageRouteSchema.default({
     provider: 'xai',
     model: 'grok-4.20-0309-non-reasoning',
+    reasoningModel: DEFAULT_REASONING_SCRIPT_MODEL,
     fallback: null,
   }),
   image: StageRouteSchema.default({

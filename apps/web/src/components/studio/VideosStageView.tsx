@@ -116,7 +116,7 @@ export function VideosStageView({ project, onRefresh, onStageValidated }: Videos
           <h2 className="text-lg font-bold text-white">Étape 5 — Clips animés ({readyVideos}/{total})</h2>
           <p className="text-sm text-zinc-400">
             {isScenes
-              ? `Chaque scène devient un clip parlant de 15 s (environ ${clipCost.toFixed(2)} $). Le dialogue est réécouté : s’il est raté, une seconde prise est tournée. Les images, elles, sont à vérifier à l’œil.`
+              ? `Chaque scène devient un clip parlant de 15 s (environ ${clipCost.toFixed(2)} $). Le dialogue est réécouté : s’il est raté, une seconde prise est tournée. Les images, elles, sont à vérifier à l’œil. Une scène qui continue la précédente démarre de la dernière image de son clip : les clips sont alors tournés un par un.`
               : 'Chaque image s’anime pendant 30 s à 2 min en arrière-plan. Si un clip présente un défaut, il est automatiquement signalé ou refait.'}
           </p>
         </div>

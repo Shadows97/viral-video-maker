@@ -12,6 +12,8 @@ export interface DialogueClipPromptInput {
   dialogues: DialogueLine[];
   startStateEn?: string;
   endStateEn?: string;
+  /** Personnages à terre au départ qui ne se relèvent pas dans cette scène. */
+  groundedNames?: string[];
   /** Une seule indication de caméra + petits gestes. */
   cameraEn?: string;
   styleEn?: string;
@@ -48,7 +50,12 @@ export function buildDialogueClipPrompt(input: DialogueClipPromptInput): string 
     'Distant blurred figures already present in the start image stay silent and still. No other new characters.',
     `Start state: as in <IMAGE_0>${input.startStateEn?.trim() ? `, ${sentence(ascii(input.startStateEn))}` : '.'}`,
     input.endStateEn?.trim() ? `End state: ${sentence(ascii(input.endStateEn))}` : '',
+    (input.groundedNames?.length ?? 0) > 0
+      ? `${input.groundedNames!.map(ascii).join(' and ')} ${input.groundedNames!.length > 1 ? 'stay' : 'stays'} down on the ground for the whole shot, exactly where they are in <IMAGE_0>: never standing up, kneeling up, walking or moving behind anyone; only head, face and arms move.`
+      : '',
+    'Anyone lying or sitting on the ground in <IMAGE_0> stays down unless the end state says they get up.',
     'Costumes and props stay as described; they do not change, appear, vanish or teleport.',
+    'Nobody gains eyewear, headwear, a mask or any garment or accessory that is not already visible on them in <IMAGE_0>.',
     'Forbidden: extra people; faceless characters; readable text or logos; subtitles; music; objects that jump; scene cuts.',
     `Timing: first line starts within 0.5 s; ${count} lines in this exact order, lip-synced; last line ends before 13.5 s and must not be cut off; no gap over 1 s between two lines. Trailing silence after the last line is acceptable.`,
   ]

@@ -11,14 +11,18 @@ import { promisify } from 'util';
 import {
   alignDialogue,
   buildDialogueClipPrompt,
+  buildHandoffReframePrompt,
+  handoffFramingEn,
+  groundedNames as groundedNames_,
+  clipHandoffSec,
   DialogueAlignment,
   DialogueClipPromptInput,
   DialogueLine,
   DialogueWordTimestamp,
   DIALOGUE_SCENES_FORMAT,
   estimateCostUsd,
-  getCharacterStylePreset,
   MediaAsset,
+  planContinuation,
   ReferenceImageInput,
   spreadDialogueTimings,
   VideoResolution,
@@ -28,6 +32,7 @@ import { ProviderRegistry } from '../providers/provider-registry';
 import { probeMediaDurationMs } from '../providers/implementations/tts/edge-tts.provider';
 import { xaiTranscribe } from '../providers/implementations/xai/xai-stt';
 import { detectInternalSceneCuts, detectSpeechWindow } from '../qa/clip-qa';
+import { gapIssues, lastSpokenSec } from './dialogue-montage';
 import { getDecryptedProviderKey, prisma, publishEvent, recordJobLog, resolveProjectRouting } from '../utils/db';
 import { WorkerStorage } from '../utils/storage';
 
@@ -61,6 +66,10 @@ function normalizeName(value: string): string {
 
 function mimeFor(key: string): string {
   return key.endsWith('.jpg') || key.endsWith('.jpeg') ? 'image/jpeg' : 'image/png';
+}
+
+function sniffMime(buffer: Buffer): string {
+  return buffer[0] === 0x89 && buffer[1] === 0x50 ? 'image/png' : 'image/jpeg';
 }
 
 interface Take {
@@ -119,7 +128,7 @@ async function inspectTake(params: {
         asset: params.asset,
         alignment,
         words: alignment.words,
-        issues: [...alignment.issues, ...cutIssues],
+        issues: [...alignment.issues, ...gapIssues(alignment.words), ...cutIssues],
       };
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
@@ -141,6 +150,91 @@ async function inspectTake(params: {
     }
   } finally {
     rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/** Dernière image montée du clip précédent, si la scène doit s'y raccorder. */
+async function previousClipFrame(
+  storage: WorkerStorage,
+  previous: { videoKey: string | null; wordTimestamps: unknown; qaStatus: string },
+): Promise<{ buffer: Buffer; atSec: number }> {
+  const workDir = mkdtempSync(join(tmpdir(), 'virale-handoff-'));
+  try {
+    const videoPath = join(workDir, 'previous.mp4');
+    const framePath = join(workDir, 'frame.jpg');
+    await storage.downloadToFile(previous.videoKey!, videoPath);
+    const durationSec = (await probeMediaDurationMs(videoPath)) / 1000;
+    const words = Array.isArray(previous.wordTimestamps)
+      ? (previous.wordTimestamps as unknown as DialogueWordTimestamp[])
+      : [];
+    const atSec = clipHandoffSec(
+      await lastSpokenSec(videoPath, words, previous.qaStatus === 'PASSED'),
+      durationSec,
+    );
+    // Dernière image avant la coupe : ffmpeg rend la première image à partir du point demandé,
+    // d'où 50 ms de recul (plus d'une image à 24 comme à 30 i/s, sans atteindre la coupe).
+    const seekSec = Math.max(0, Math.min(atSec - 0.05, durationSec - 0.1));
+    await execFileAsync('ffmpeg', [
+      '-y', '-loglevel', 'error', '-ss', seekSec.toFixed(3), '-i', videoPath, '-frames:v', '1', '-q:v', '2', framePath,
+    ]);
+    return { buffer: readFileSync(framePath), atSec };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Le clip raccordé garde l'instant mais pas le cadrage : on retouche la dernière image
+ * en un nouvel angle (environ 0,04 $). En cas d'échec, on garde l'image brute.
+ */
+async function reframeHandoff(params: {
+  deps: { registry: ProviderRegistry; storage: WorkerStorage };
+  projectId: string;
+  sceneId: string;
+  order: number;
+  frame: Buffer;
+  sheetKey: string | null;
+  firstSpeaker: string | undefined;
+  imageRoute: { provider: string; model?: string } | undefined;
+}): Promise<Buffer> {
+  const route = params.imageRoute ?? { provider: 'xai' };
+  try {
+    const apiKey = await getDecryptedProviderKey(route.provider);
+    if (!apiKey) throw new Error('clé API image manquante');
+    const referenceImages: ReferenceImageInput[] = [
+      { label: 'last frame of the previous shot (the exact instant to re-shoot)', buffer: params.frame, mimeType: 'image/jpeg' },
+    ];
+    if (params.sheetKey) {
+      referenceImages.push({
+        label: 'character reference sheet',
+        buffer: await params.deps.storage.downloadBuffer(params.sheetKey),
+        mimeType: mimeFor(params.sheetKey),
+      });
+    }
+    const res = await params.deps.registry.getImage(route.provider).generateImage(
+      {
+        prompt: buildHandoffReframePrompt({
+          framingEn: handoffFramingEn(params.order, params.firstSpeaker),
+          hasSheet: referenceImages.length > 1,
+        }),
+        referenceImages,
+        aspectRatio: '9:16',
+        editOnly: true,
+      },
+      { apiKey, model: route.model },
+    );
+    await recordJobLog({ projectId: params.projectId, sceneId: params.sceneId, stage: 'IMAGE', usage: res.usage });
+    await params.deps.storage.uploadBuffer(
+      `projects/${params.projectId}/scenes/${params.order}/start-angle-${Date.now()}.${res.data.extension}`,
+      res.data.buffer,
+      res.data.mimeType,
+    );
+    return res.data.buffer;
+  } catch (err) {
+    console.warn(
+      `[DialogueScene] Scène ${params.order} : nouvel angle impossible (${err instanceof Error ? err.message : err}), départ sur la dernière image.`,
+    );
+    return params.frame;
   }
 }
 
@@ -174,10 +268,21 @@ export async function animateDialogueScene(
     if (!apiKey) throw new Error('Clé API xAI manquante.');
     const provider = deps.registry.getVideo('xai');
 
+    // Raccord avec la scène précédente : ceux qui restent à l'écran sans parler sont déclarés aussi.
+    const siblings = await prisma.scene.findMany({ where: { projectId }, orderBy: { order: 'asc' } });
+    const continuation = planContinuation(siblings, scene.order);
+    const previous = siblings.find((s) => s.order === scene.order - 1);
+    const handoff =
+      continuation.fromPrevious && previous?.videoKey
+        ? await previousClipFrame(deps.storage, previous)
+        : null;
+    const silentNames = handoff ? continuation.silentNames : [];
+
     const wanted = new Set(
       [
         ...(Array.isArray(scene.charactersInScene) ? (scene.charactersInScene as string[]) : []),
         ...dialogues.map((d) => d.speaker),
+        ...silentNames,
       ].map(normalizeName),
     );
     const selected = project.characters.filter((c) => c.isSelected);
@@ -193,7 +298,26 @@ export async function animateDialogueScene(
       };
     });
 
-    const imageBuffer = await deps.storage.downloadBuffer(scene.imageKey);
+    // Ceux qui sont à terre au départ (fin écrite du clip précédent en cas de raccord) y restent.
+    const groundedNames = groundedNames_(
+      scene.continueFromPrevious && previous ? previous.endStateEn : scene.startStateEn,
+      scene.endStateEn,
+      names,
+    );
+
+    const imageBuffer = handoff
+      ? await reframeHandoff({
+          deps,
+          projectId,
+          sceneId,
+          order: scene.order,
+          frame: handoff.buffer,
+          sheetKey: project.characterSheetMode !== 'INDIVIDUAL_PORTRAITS' ? project.characterSheetImageKey : null,
+          firstSpeaker: dialogues[0]?.speaker,
+          imageRoute: routing.image,
+        })
+      : await deps.storage.downloadBuffer(scene.imageKey);
+    const imageMimeType = handoff ? sniffMime(imageBuffer) : mimeFor(scene.imageKey);
     const referenceImages: ReferenceImageInput[] = [];
     let reference: DialogueClipPromptInput['reference'] = { kind: 'none' };
     if (project.characterSheetImageKey && project.characterSheetMode !== 'INDIVIDUAL_PORTRAITS') {
@@ -216,12 +340,16 @@ export async function animateDialogueScene(
       }
     }
 
+    // Pas de direction artistique ici : elle décrit des costumes et accessoires (lunettes, capes...)
+    // que le modèle ajoutait en cours de clip. Le style vient de l'image de départ.
     const visualBible = (project.visualBible as VisualBible | null) || null;
-    const artDirection =
-      project.characterStyleId === 'CUSTOM_STYLE' && project.customStylePrompt?.trim()
-        ? project.customStylePrompt.trim()
-        : getCharacterStylePreset(project.characterStyleId).artDirectionEn;
-    const styleEn = [artDirection, visualBible?.color_palette, visualBible?.lighting].filter(Boolean).join(', ');
+    const styleEn = [
+      'Same rendering style as <IMAGE_0>',
+      visualBible?.color_palette,
+      visualBible?.lighting,
+    ]
+      .filter(Boolean)
+      .join(', ');
 
     const resolution: VideoResolution = project.videoResolution === '480p' ? '480p' : '720p';
     const clipEstimate = estimateCostUsd({
@@ -252,7 +380,7 @@ export async function animateDialogueScene(
         const result = await provider.animateScene(
           {
             imageBuffer,
-            imageMimeType: mimeFor(scene.imageKey),
+            imageMimeType,
             motionPrompt: scene.motionPrompt,
             durationSec: DIALOGUE_SCENES_FORMAT.clipSeconds,
             aspectRatio: '9:16',
@@ -264,8 +392,10 @@ export async function animateDialogueScene(
             promptOverride: buildDialogueClipPrompt({
               characters,
               dialogues,
-              startStateEn: scene.startStateEn || undefined,
+              // Raccord : l'image fait foi, un état écrit à l'avance la contredirait.
+              startStateEn: handoff ? undefined : scene.startStateEn || undefined,
               endStateEn: scene.endStateEn || undefined,
+              groundedNames,
               cameraEn: scene.motionPrompt,
               styleEn,
               ambientEn: scene.sfxEn || undefined,
@@ -337,8 +467,19 @@ export async function animateDialogueScene(
         qaScore: best.alignment ? best.alignment.score : null,
         qaIssues: issues,
         videoAttempts: takes,
+        startFrameFromSec: handoff?.atSec ?? null,
         wordTimestamps: best.words as unknown as object[],
         errorLog: null,
+      },
+    });
+
+    // Le clip suivant partait de l'ancienne fin : il ne raccorde plus.
+    await prisma.scene.updateMany({
+      where: { projectId, order: scene.order + 1, startFrameFromSec: { not: null } },
+      data: {
+        startFrameFromSec: null,
+        qaStatus: 'WARN',
+        qaIssues: ['Le clip précédent a été refait : celui-ci ne raccorde plus, régénérez-le.'],
       },
     });
 

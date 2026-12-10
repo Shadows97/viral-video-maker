@@ -12,6 +12,10 @@ export type StoryboardIssueCode =
   | 'REPEATED_SHOT_TYPE'
   | 'TITLE_TOO_LONG'
   | 'TOO_MANY_CHARACTERS'
+  | 'CHARACTER_VANISHED'
+  | 'NON_VERBAL_LINE'
+  | 'MONOLOGUE'
+  | 'GROUNDED_MOVE'
   | 'CONTAINS_PUIS_SEQUENCE'
   | 'MISSING_FINAL_QUESTION'
   | 'STATIC_MOTION_PROMPT'
@@ -40,10 +44,19 @@ export interface StoryboardReviewChange {
   summary: string;
 }
 
+export interface HookOption {
+  text: string;
+  archetype?: string;
+  /** Somme des quatre notes (clarté, curiosité, émotion, cohérence), sur 20. */
+  score: number;
+}
+
 export interface StoryboardReviewSummary {
   appliedDoctorPass: boolean;
   changes: StoryboardReviewChange[];
   remainingIssues: StoryboardIssue[];
+  /** Accroches proposées par le scénariste, de la mieux notée à la moins bien notée. */
+  hookOptions?: HookOption[];
 }
 
 export function lintStoryboard(sb: StructuredStoryboard): StoryboardIssue[] {

@@ -77,6 +77,7 @@ export class XaiImageProvider implements IImageProvider {
           maxAttempts: 2,
         });
       } catch (err) {
+        if (req.editOnly) throw err;
         console.warn(
           `[xAI Image] /images/edits failed (${err instanceof Error ? err.message : err}), falling back to /images/generations`,
         );

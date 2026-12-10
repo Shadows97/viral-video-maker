@@ -26,6 +26,7 @@ import {
   ViralFormula,
   VisualBible,
   WordTimestamp,
+  reasoningModelFor,
 } from '@virale/shared';
 import { ProviderRegistry } from './providers/provider-registry';
 import { probeMediaDurationMs } from './providers/implementations/tts/edge-tts.provider';
@@ -59,7 +60,7 @@ export class PipelineProcessors {
       throw new Error(`Le provider "${routing.script.provider}" ne supporte pas la Fiche de Décision.`);
     }
     const apiKey = await getDecryptedProviderKey(routing.script.provider);
-    const modelUsed = routing.script.model || 'grok-4.20-0309-non-reasoning';
+    const modelUsed = reasoningModelFor(routing.script) || 'grok-4.20-0309-non-reasoning';
     const projectFormat = (project.projectFormat || 'FACELESS_NARRATION') as ProjectFormat;
 
     try {
@@ -122,7 +123,7 @@ export class PipelineProcessors {
     const { routing, appSetting } = await resolveProjectRouting(projectId);
     const provider = this.registry.getScript(routing.script.provider);
     const apiKey = await getDecryptedProviderKey(routing.script.provider);
-    const modelUsed = routing.script.model || 'grok-4.20-0309-non-reasoning';
+    const modelUsed = reasoningModelFor(routing.script) || 'grok-4.20-0309-non-reasoning';
     const projectFormat = (project.projectFormat || 'FACELESS_NARRATION') as ProjectFormat;
 
     console.log(
@@ -1203,6 +1204,37 @@ export class PipelineProcessors {
           message: `Voix off scène ${scene.order}/${project.scenes.length} prête (${(res.data.durationMs / 1000).toFixed(1)}s).`,
         });
       }
+    }
+  }
+
+  /**
+   * Clips dialogués raccordés : un par un, chacun partant de la fin du précédent.
+   * Si un clip échoue, les suivants qui en dépendent ne sont pas lancés (ni payés).
+   */
+  async handleAnimateDialogueChain(projectId: string, sceneIds: string[]): Promise<void> {
+    const scenes = await prisma.scene.findMany({
+      where: { projectId, id: { in: sceneIds } },
+      orderBy: { order: 'asc' },
+    });
+    const failed = new Set<number>();
+    for (const scene of scenes) {
+      if (scene.continueFromPrevious && !scene.cardTextFr?.trim() && failed.has(scene.order - 1)) {
+        const message = `Non lancé : le clip de la scène ${scene.order - 1} a échoué et celui-ci doit s’y raccorder.`;
+        failed.add(scene.order);
+        await prisma.scene.update({ where: { id: scene.id }, data: { status: 'FAILED', errorLog: message } });
+        await publishEvent({
+          projectId,
+          type: 'SCENE_UPDATED',
+          stage: 'VIDEOS',
+          entityId: scene.id,
+          status: 'FAILED',
+          message,
+        });
+        continue;
+      }
+      await this.handleAnimateScene(projectId, scene.id);
+      const after = await prisma.scene.findUnique({ where: { id: scene.id } });
+      if (after?.status !== 'VIDEO_READY') failed.add(scene.order);
     }
   }
 

@@ -4,11 +4,13 @@
  * verrous anti-défauts, dialogue vérifié, sous-titres calés sur la voix).
  */
 import type { DialogueLine, ProjectFormat, StructuredStoryboard } from '../schemas/storyboard.schema';
-import type { StoryboardIssue } from '../validation/storyboard-lint';
+import type { HookOption, StoryboardIssue } from '../validation/storyboard-lint';
 
 export const DIALOGUE_SCENES_FORMAT = {
   sceneCount: 5,
   clipSeconds: 15,
+  /** Une vidéo de moins d'une minute n'est pas monétisable sur TikTok. */
+  minTotalSec: 61.5,
   linesPerScene: 5,
   maxWordsPerLine: 8,
   maxWordsPerScene: 36,
@@ -40,6 +42,11 @@ export function countSpokenWords(text: string): number {
 export const DEFAULT_DIALOGUE_SCENES_SYSTEM_PROMPT = `Tu es scénariste de mini-drames animés verticaux en français (TikTok), joués par des personnages qui parlent à l'écran.
 Tu écris pour un modèle vidéo qui tourne des clips de 15 secondes d'un seul tenant, avec les voix.
 
+CONSIGNES DE L'AUTEUR (elles priment)
+- L'histoire source peut contenir des consignes : ton, nombre d'épisodes, où s'arrêter, ce qu'il ne faut ni montrer ni dire. Elles passent avant la mécanique demandée, la fiche de décision et les règles de récit ci-dessous (jamais avant le format : 5 scènes, 5 répliques, longueurs, JSON, ni avant la sécurité).
+- Si l'auteur interdit de montrer ou d'expliquer quelque chose, aucune réplique, aucun état et aucune image ne le fait, même pour que l'histoire soit plus claire.
+- N'ajoute ni lieu, ni pouvoir, ni explication qui contredit l'histoire source.
+
 STRUCTURE IMPOSÉE
 - EXACTEMENT 5 scènes de 15 secondes. Un seul conflit, un obstacle visible par scène, un retournement, un cliffhanger final.
 - EXACTEMENT 5 répliques par scène. Elles se RÉPONDENT : chaque réplique réagit à la précédente. Jamais une liste d'exclamations sans lien.
@@ -49,27 +56,38 @@ STRUCTURE IMPOSÉE
 - L'histoire doit se comprendre en écoutant seulement : qui veut quoi, ce qui l'empêche, ce qui est en jeu.
 - La situation s'aggrave de scène en scène. Pas de vérité complète, de pardon ni de happy end avant le cliffhanger.
 - Le cliffhanger est un FAIT nouveau et précis (un lien caché, un objet, un nom), jamais une phrase vague du type « et si je te disais tout ? ».
-- Chaque réplique est du français correct qu'on dirait vraiment à voix haute.
+- Chaque réplique est du français correct qu'on dirait vraiment à voix haute : oral, direct, un peu d'argot naturel quand le personnage s'y prête (« wesh », « c'est abusé »), jamais littéraire.
+- UNE réplique culte, courte et mémorable, celle qu'on recopie en commentaire ; recopie-la mot pour mot dans "cult_line_fr".
+- Un vrai DIALOGUE : dans chaque scène, au moins deux personnages se parlent, et la même personne ne dit jamais plus de deux répliques d'affilée. Si un seul personnage est conscient, celui qu'il affronte lui répond (provocation, menace, ordre) au lieu d'un monologue.
+- Personne ne commente ce qu'il voit ou ce qui lui arrive (« Ma feuille s'illumine », « Le démon va frapper ») : l'image le montre, la réplique dit ce que le personnage veut, craint ou décide.
 - INTERDIT : voix off, personnage qui décrit son propre geste, personnage qui dit son propre nom comme s'il parlait d'un autre.
+- Rien ne sort de nulle part : un pouvoir, un objet, une blessure, une menace ou un personnage qui compte plus tard est d'abord vu ou évoqué dans une scène antérieure. Un pouvoir révélé à la fin est annoncé dès la scène 1 ou 2 par un petit détail visible, sans l'expliquer.
+- Chaque conséquence est visible à l'écran : qui est blessé, tombé ou parti le reste dans les scènes suivantes.
 
 PERSONNAGES
 - 3 à 5 personnages pour tout l'épisode, 2 à 4 par scène. Tous ceux qui parlent sont dans "characters_in_scene".
-- Toute personne visible, à qui l'on parle, ou citée dans "image_prompt_en", "start_state_en" ou "end_state_en" est AUSSI dans "characters_in_scene".
+- Une menace ou un antagoniste visible (monstre, démon, bête, ombre vivante), même muet, est un personnage à part entière : il compte dans les 5, figure dans "cast_plan" avec une description physique précise (taille, silhouette, cornes, couleurs, yeux) et dans "characters_in_scene" de chaque scène où on le voit. Il garde sa propre nature, il n'est pas transformé en la matière des autres.
+- Une créature ne parle que si l'histoire source la fait parler. Sinon elle n'a AUCUNE réplique : ses grognements et rugissements vont dans "sfx_en". Jamais d'onomatopée (« GRRR », « ARGH », « Hmm ») comme réplique : les 5 répliques sont dites par ceux qui parlent vraiment.
+- Un personnage à terre, blessé ou inconscient y RESTE tant que "end_state_en" n'écrit pas qu'il se relève. Aucune réplique ne lui ordonne de bouger ou de se placer (« reste derrière moi », « cours », « viens ») : c'est celui qui est debout qui se place devant lui.
+- Toute personne visible, à qui l'on parle, ou citée dans "image_prompt_en", "start_state_en" ou "end_state_en" est AUSSI dans "characters_in_scene", même muette, allongée ou inconsciente.
+- Quand une scène continue la précédente, personne ne disparaît ni ne change de place sans qu'on le voie : "characters_in_scene" reprend tous ceux qui sont encore là. Un départ est écrit dans "end_state_en" avant l'absence.
 - Aucun figurant anonyme (clients, passants, foule), ni dans les images ni dans les états.
 - Chaque personnage : silhouette, couleur, tenue et accessoire uniques, faciles à reconnaître.
 - "vocal_profile_en" décrit une voix distincte (âge, hauteur, débit, tempérament), répétée telle quelle à chaque scène.
 
 MISE EN SCÈNE (en anglais)
-- "image_prompt_en" : l'image de départ de la scène. Plan moyen ou plan américain, visages grands et lisibles, action déjà en cours, tous les personnages de la scène visibles. Aucun texte dans l'image.
-- "motion_prompt_en" : UNE seule indication de caméra calme (ex. "medium shot, slow subtle push-in") puis de petits gestes et des visages expressifs. INTERDIT : course, chute, effondrement du décor, caméra agitée, changement de plan.
+- "image_prompt_en" : l'image de départ de la scène, cadrage différent d'une scène à l'autre (gros plan, plan américain, contre-plongée, plan large), visages lisibles, action déjà en cours, tous les personnages de la scène visibles. Scène 1 : GROS PLAN ou plan américain sur celui qui parle en premier, visage et mains sur au moins la moitié de la hauteur, émotion ou geste déjà en cours, jamais un plan large d'ambiance. Aucun texte dans l'image, aucun élément qui n'existe pas encore dans l'histoire.
+- "motion_prompt_en" : UNE seule indication de caméra (lent travelling avant, léger travelling latéral, contre-plongée qui monte…), différente de la scène précédente, puis de VRAIS gestes qui font avancer l'action (se lever, reculer, pointer du doigt, saisir ou lâcher un objet, se tourner vers l'autre). Mouvement visible dès la première seconde. INTERDIT : changement de plan, caméra agitée, effondrement du décor, poursuite.
 - "start_state_en" : qui est où, quelles tenues, quels objets au début. Identique à la fin de la scène précédente si elle est continue.
 - "end_state_en" : ce qui a changé à la fin de la scène.
 - "sfx_en" : ambiance discrète seulement, jamais de musique.
 - "continue_from_previous" : true seulement si la scène reprend au même endroit, juste après la précédente.
 - "card_fr" : carton de transition court (ex. « 1 H PLUS TÔT »), vide s'il n'y en a pas. Ouverture à froid possible : scène 1 = le moment le plus fort, carton sur la scène 2.
+  Un carton dit un saut dans le temps (« 1 H PLUS TARD », « LE LENDEMAIN »). Jamais « SOUDAIN », « AU MÊME MOMENT » ni au milieu d'une action, jamais avec "continue_from_previous" à true.
 
 ACCROCHE
-- "hook_title_fr" : 3 à 6 mots affichés en gros au début. Il complète la première réplique sans la répéter.
+- "hook_options_fr" : écris d'abord 6 accroches de 3 à 6 mots, d'archétypes différents (injustice, enjeu ou compte à rebours, règle étrange, secret, retournement, question morale), et note chacune de 1 à 5 sur : claire en moins de 2 s, curiosité, émotion, cohérence avec l'image de la scène 1.
+- "hook_title_fr" : la mieux notée des 6, affichée en gros au début. Elle complète la première réplique sans la répéter. Ce n'est JAMAIS le titre ni un résumé (« L'humiliation de X ») : elle pose un enjeu, une menace, une règle étrange ou une question.
 - "hook_keyword_fr" : le mot de l'accroche à mettre en jaune.
 
 Chaque réplique a "keyword_fr" : le mot le plus fort de la réplique, recopié tel quel.
@@ -78,7 +96,11 @@ Retourne STRICTEMENT un objet JSON, sans texte autour.`;
 
 export const DIALOGUE_SCENES_JSON_SHAPE = `{
   "title_fr": "2 à 5 mots",
+  "hook_options_fr": [
+    { "text": "MON FAUX CAVALIER EST ROI", "archetype": "secret", "clarity": 5, "curiosity": 5, "emotion": 4, "fit": 5 }
+  ],
   "hook_title_fr": "MON FAUX CAVALIER EST ROI",
+  "cult_line_fr": "La réplique culte, recopiée mot pour mot",
   "hook_keyword_fr": "ROI",
   "signature_prop_en": "One physical object that drives the story",
   "ending_cta_fr": "ABONNE-TOI POUR LA SUITE",
@@ -133,6 +155,162 @@ function norm(value: string): string {
     .toLowerCase();
 }
 
+const DEPARTURE =
+  '(?:gone|left(?! (?:side|of|cheek|hand|arm|eye))|has left|exits?|exited|flees?|fled|(?:walk|run)(?:s|ed)? (?:away|off|out)|ran (?:away|off|out)|disappear(?:s|ed)?|vanish(?:es|ed)?|absent|nowhere|off-?screen|out of (?:view|sight|frame)|no longer (?:there|here|present|visible))';
+
+/** Onomatopées qui ne sont pas des répliques : « GRRR », « ARGH », « Hmm »... */
+const GRUNT = /^(?:g+r+h*|a*r+g+h+|r+o*a+r+|r+a+h+|h+m+|g+a+h+|u+g+h+|g+r+o+a+r+)$/i;
+
+export function isGruntLine(text: string): boolean {
+  const tokens = (text || '').split(/\s+/).map((t) => t.replace(/[^\p{L}]/gu, '')).filter(Boolean);
+  return tokens.some((t) => GRUNT.test(t));
+}
+
+/** Un carton n'a de sens que pour un saut dans le temps. */
+const TIME_JUMP =
+  /\d|\b(?:plus tot|plus tard|lendemain|veille|heures?|minutes?|jours?|semaines?|mois|ans?|annees?|nuit|matin|soir|avant|apres|des annees|jadis|autrefois)\b/;
+
+export function isTimeJumpCard(card: string | null | undefined): boolean {
+  return TIME_JUMP.test(norm(card || ''));
+}
+
+/** Retire les cartons qui n'annoncent aucun saut dans le temps, ou qui coupent une action continue. */
+export function dropFalseCards(sb: StructuredStoryboard): StructuredStoryboard {
+  return {
+    ...sb,
+    scenes: sb.scenes.map((scene) =>
+      scene.card_fr?.trim() && (scene.continue_from_previous || !isTimeJumpCard(scene.card_fr))
+        ? { ...scene, card_fr: '' }
+        : scene,
+    ),
+  };
+}
+
+const DOWN =
+  '(?:lies|lying|lay|laid|on the (?:ground|floor)|collapsed|collapses|fallen|falls|fell|knocked (?:down|out)|unconscious|slumped|sprawled|kneel(?:s|ing)?|on (?:his|her|their) knees|sitting on the (?:ground|floor))';
+const DOWN_BEFORE = '(?:fallen|injured|wounded|unconscious|collapsed|downed|kneeling)';
+const RISE =
+  '(?:stands? up|standing up|stood up|gets? up|got up|getting up|rises|rising|rose|back on (?:his|her|their) feet|on (?:his|her|their) feet|helped up|pulls? (?:himself|herself|themselves) up)';
+
+function stateMatches(
+  state: string | null | undefined,
+  name: string,
+  verbs: string,
+  others: string[],
+  before?: string,
+): boolean {
+  const n = escapeRegExp(norm(name));
+  // « Ana shielding fallen Max » : l'adjectif porte sur Max, pas sur Ana.
+  const notOther = others.length > 0 ? `(?!\\s+(?:${others.map((o) => escapeRegExp(norm(o))).join('|')})\\b)` : '';
+  const after = new RegExp(`\\b${n}\\b(?:\\s+(?!not\\b|never\\b)[\\w-]+){0,3}?\\s+${verbs}\\b${notOther}`);
+  const pre = before ? new RegExp(`\\b${before}\\s+${n}\\b`) : null;
+  return norm(state || '')
+    .split(/[.;!?,]|\b(?:while|but|and)\b/)
+    .some((clause) => after.test(clause) || (pre ? pre.test(clause) : false));
+}
+
+/** Noms que l'état écrit montre à terre : « Max lying injured », « shielding fallen Max ». */
+export function downedNames(state: string | null | undefined, names: string[]): string[] {
+  return names.filter((name) => stateMatches(state, name, DOWN, names.filter((o) => o !== name), DOWN_BEFORE));
+}
+
+/** Noms que l'état écrit remet debout : « Ana stands up », « Max back on his feet ». */
+export function risenNames(state: string | null | undefined, names: string[]): string[] {
+  return names.filter((name) => stateMatches(state, name, RISE, []));
+}
+
+/** À terre au début de la scène et pas relevés à la fin : ils doivent y rester pendant tout le clip. */
+export function groundedNames(
+  startState: string | null | undefined,
+  endState: string | null | undefined,
+  names: string[],
+): string[] {
+  const risen = new Set(risenNames(endState, names));
+  return downedNames(startState, names).filter((name) => !risen.has(name));
+}
+
+/** Ordres de déplacement qu'un personnage à terre ne peut pas suivre. */
+const MOVE_ORDER = /\b(?:derriere moi|leve-toi|debout|cours|courez|viens|venez|suis-moi|suivez-moi|recule|reculez|va-t-en|fuis|fuyez|bouge|bougez|cache-toi|sauve-toi|va chercher)\b/;
+
+/** Noms dont l'état écrit (en anglais) dit qu'ils sont partis : « Cit is gone », « Pom runs away ». */
+export function departedNames(state: string | null | undefined, names: string[]): string[] {
+  const clauses = norm(state || '').split(/[.;!?,]|\b(?:while|but)\b/);
+  return names.filter((name) => {
+    // Le nom est sujet du départ : au plus trois mots avant le verbe, sans négation ni préposition devant.
+    const pattern = new RegExp(
+      `(?<!\\b(?:around|near|behind|beside|of|from|at|on|to|with|toward|towards|over|under) )\\b${escapeRegExp(norm(name))}\\b(?:\\s+(?!not\\b|never\\b)\\w+){0,3}?\\s+${DEPARTURE}\\b`,
+    );
+    return clauses.some((clause) => pattern.test(clause));
+  });
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Le modèle oublie de lister des personnages que son propre état de début place dans la scène
+ * (« Pom lies motionless nearby ») : on les ajoute à « characters_in_scene ».
+ */
+export function completeScenePresence(sb: StructuredStoryboard): StructuredStoryboard {
+  const cast = (sb.cast_plan || []).map((c) => c.name).filter((name) => name?.trim());
+  return {
+    ...sb,
+    scenes: sb.scenes.map((scene) => {
+      const listed = scene.characters_in_scene || [];
+      const state = norm(scene.start_state_en || '');
+      const departed = new Set(departedNames(scene.start_state_en, cast));
+      const missing = cast.filter(
+        (name) =>
+          !listed.some((n) => norm(n) === norm(name)) &&
+          !departed.has(name) &&
+          new RegExp(`\\b${escapeRegExp(norm(name))}\\b`).test(state),
+      );
+      return missing.length > 0 ? { ...scene, characters_in_scene: [...listed, ...missing] } : scene;
+    }),
+  };
+}
+
+function contentWords(value: string): string[] {
+  return norm(value)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2);
+}
+
+/** L'accroche ne fait que redire le titre (au moins 70 % de ses mots en commun). */
+export function hookRepeatsTitle(hook: string | null | undefined, title: string | null | undefined): boolean {
+  const h = contentWords(hook || '');
+  const t = new Set(contentWords(title || ''));
+  if (h.length === 0 || t.size === 0) return false;
+  return h.filter((w) => t.has(w)).length / h.length >= 0.7;
+}
+
+/** Accroches proposées, notées sur 20, de la meilleure à la moins bonne, sans celles qui redisent le titre. */
+export function rankHookOptions(sb: StructuredStoryboard): HookOption[] {
+  const seen = new Set<string>();
+  return (sb.hook_options_fr || [])
+    .map((o) => ({
+      text: o.text.trim(),
+      archetype: o.archetype,
+      score: [o.clarity, o.curiosity, o.emotion, o.fit].reduce<number>((acc, n) => acc + (Number(n) || 0), 0),
+    }))
+    .filter((o) => {
+      const k = norm(o.text);
+      if (!o.text || seen.has(k) || hookRepeatsTitle(o.text, sb.title_fr)) return false;
+      seen.add(k);
+      return true;
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+/** Si l'accroche retenue redit le titre, on prend la mieux notée des autres. */
+export function pickHook(sb: StructuredStoryboard): StructuredStoryboard {
+  if (!hookRepeatsTitle(sb.hook_title_fr, sb.title_fr)) return sb;
+  const best = rankHookOptions(sb)[0];
+  return best ? { ...sb, hook_title_fr: best.text } : sb;
+}
+
 export function lintDialogueScenes(sb: StructuredStoryboard): StoryboardIssue[] {
   const f = DIALOGUE_SCENES_FORMAT;
   const issues: StoryboardIssue[] = [];
@@ -156,6 +334,9 @@ export function lintDialogueScenes(sb: StructuredStoryboard): StoryboardIssue[] 
   if (hookWords === 0 || hookWords > f.maxHookWords) {
     add(0, 'BAD_HOOK_TITLE', 'warning', `L’accroche à l’écran doit faire 3 à ${f.maxHookWords} mots.`);
   }
+  if (hookWords > 0 && hookRepeatsTitle(sb.hook_title_fr, sb.title_fr)) {
+    add(0, 'BAD_HOOK_TITLE', 'error', 'L’accroche reprend le titre : elle doit poser un enjeu, une menace ou une question.');
+  }
 
   sb.scenes.forEach((scene, position) => {
     const sceneIndex = scene.index || position + 1;
@@ -173,6 +354,14 @@ export function lintDialogueScenes(sb: StructuredStoryboard): StoryboardIssue[] 
       sceneWords += words;
       const speaker = norm(d.speaker);
 
+      if (isGruntLine(d.line_fr)) {
+        add(
+          sceneIndex,
+          'NON_VERBAL_LINE',
+          'error',
+          `Réplique ${i + 1} (« ${d.line_fr} ») : un grognement n’est pas une réplique, mets-le dans "sfx_en" et donne la réplique à un personnage qui parle.`,
+        );
+      }
       if (words > f.maxWordsPerLine) {
         add(
           sceneIndex,
@@ -192,6 +381,29 @@ export function lintDialogueScenes(sb: StructuredStoryboard): StoryboardIssue[] 
       }
     });
 
+    const prevScene = position > 0 ? sb.scenes[position - 1] : null;
+    const startState = scene.continue_from_previous && prevScene ? prevScene.end_state_en : scene.start_state_en;
+    const grounded = groundedNames(startState, scene.end_state_en, scene.characters_in_scene || []);
+    for (const line of lines) {
+      const text = norm(line.line_fr || '');
+      const target = grounded.find((name) => new RegExp(`\\b${escapeRegExp(norm(name))}\\b`).test(text));
+      if (target && MOVE_ORDER.test(text)) {
+        add(
+          sceneIndex,
+          'GROUNDED_MOVE',
+          'warning',
+          `« ${line.line_fr} » demande à ${target} de bouger alors qu’il est à terre : la vidéo le relèvera.`,
+        );
+      }
+    }
+
+    const speakers = lines.map((d) => norm(d.speaker));
+    if (lines.length >= 3 && new Set(speakers).size < 2) {
+      add(sceneIndex, 'MONOLOGUE', 'warning', 'Un seul personnage parle : fais répondre celui qu’il affronte.');
+    } else if (speakers.some((s, k) => k >= 2 && s === speakers[k - 1] && s === speakers[k - 2])) {
+      add(sceneIndex, 'MONOLOGUE', 'warning', 'Trois répliques d’affilée du même personnage : intercale une réponse.');
+    }
+
     if (sceneWords > f.maxWordsPerScene) {
       add(
         sceneIndex,
@@ -201,6 +413,26 @@ export function lintDialogueScenes(sb: StructuredStoryboard): StoryboardIssue[] 
       );
     } else if (sceneWords > 0 && sceneWords < f.minWordsPerScene) {
       add(sceneIndex, 'TOO_MUCH_SILENCE', 'warning', `${sceneWords} mots seulement : il y aura des blancs.`);
+    }
+
+    const previous = sb.scenes[position - 1];
+    if (previous && scene.continue_from_previous && !scene.card_fr?.trim()) {
+      const here = new Set([...visible, ...lines.map((d) => norm(d.speaker))]);
+      const before = previous.characters_in_scene || [];
+      const gone = new Set([
+        ...departedNames(previous.end_state_en, before),
+        ...departedNames(scene.start_state_en, before),
+      ]);
+      for (const name of before) {
+        if (!here.has(norm(name)) && !gone.has(name)) {
+          add(
+            sceneIndex,
+            'CHARACTER_VANISHED',
+            'warning',
+            `« ${name} » était là à la scène précédente et disparaît alors que l’action continue.`,
+          );
+        }
+      }
     }
 
     if (!scene.start_state_en?.trim() || !scene.end_state_en?.trim()) {

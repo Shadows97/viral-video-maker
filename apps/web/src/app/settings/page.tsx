@@ -395,6 +395,14 @@ export default function SettingsPage() {
               placeholder="Modèle rapide (ex: grok-4.20-0309-non-reasoning)"
               className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-2 text-xs text-zinc-200"
             />
+            <input
+              list="xai-text-models"
+              value={routing.script.reasoningModel || ''}
+              onChange={(e) => setRouting({ ...routing, script: { ...routing.script, reasoningModel: e.target.value } })}
+              placeholder="Fiche & scénario (défaut : grok-4.20-0309-reasoning)"
+              title="Modèle qui raisonne, utilisé pour la fiche de décision et le scénario. Plus lent et un peu plus cher, mais de meilleures histoires."
+              className="w-full rounded-lg border border-studio-border bg-studio-bg px-2.5 py-2 text-xs text-zinc-200"
+            />
           </div>
 
           {/* Image */}

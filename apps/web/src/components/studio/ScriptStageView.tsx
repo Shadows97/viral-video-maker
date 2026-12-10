@@ -613,6 +613,29 @@ export function ScriptStageView({ project, onRefresh, onStageValidated }: Script
             <Save className="h-3.5 w-3.5" />
             Enregistrer
           </button>
+          {(project.scriptReview?.hookOptions?.length ?? 0) > 0 && (
+            <div className="md:col-span-3">
+              <span className="mb-1 block text-xs font-medium text-zinc-400">
+                Autres accroches proposées (note sur 20) : cliquez pour la reprendre, puis Enregistrer
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {project.scriptReview!.hookOptions!.map((option) => (
+                  <button
+                    key={option.text}
+                    type="button"
+                    onClick={() => setHookTitle(option.text)}
+                    className={`rounded-full border px-3 py-1 text-xs uppercase ${
+                      option.text.toLowerCase() === hookTitle.toLowerCase()
+                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                        : 'border-studio-border text-zinc-300 hover:border-emerald-500'
+                    }`}
+                  >
+                    {option.text} <span className="text-zinc-500">· {option.score}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

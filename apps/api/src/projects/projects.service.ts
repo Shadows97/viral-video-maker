@@ -1408,14 +1408,25 @@ export class ProjectsService {
       },
     });
 
+    // Des scènes raccordées se génèrent l'une après l'autre, sinon en parallèle.
+    const chained =
+      isDialogueScenesFormat(project.projectFormat) && targets.some((s) => s.continueFromPrevious);
     for (const scene of targets) {
       await this.prisma.scene.update({
         where: { id: scene.id },
         data: { status: 'VIDEO_GENERATING', errorLog: null },
       });
-      await this.queue.enqueue(QUEUE_NAMES.VIDEOS, 'animate-scene', {
+      if (!chained) {
+        await this.queue.enqueue(QUEUE_NAMES.VIDEOS, 'animate-scene', {
+          projectId: id,
+          sceneId: scene.id,
+        });
+      }
+    }
+    if (chained) {
+      await this.queue.enqueue(QUEUE_NAMES.VIDEOS, 'animate-dialogue-chain', {
         projectId: id,
-        sceneId: scene.id,
+        sceneIds: targets.map((s) => s.id),
       });
     }
 

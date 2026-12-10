@@ -149,6 +149,8 @@ export interface ImageRequest {
   referenceImageMimeType?: string;
   referenceImages?: ReferenceImageInput[];
   aspectRatio: '9:16' | '16:9' | '1:1';
+  /** Retouche d'une image fournie : échouer plutôt que d'inventer une image sans elle. */
+  editOnly?: boolean;
 }
 
 export interface MediaAsset {

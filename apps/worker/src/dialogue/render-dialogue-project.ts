@@ -1,10 +1,15 @@
+import { execFile } from 'child_process';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { DialogueLine, DialogueWordTimestamp, DIALOGUE_SCENES_FORMAT } from '@virale/shared';
+import { BgmMood, BgmMoodEnum, DialogueLine, DialogueWordTimestamp, DIALOGUE_SCENES_FORMAT } from '@virale/shared';
+import { synthesizeMoodBgm } from '../providers/implementations/render/bgm-synthesizer';
+import { promisify } from 'util';
 import { prisma, publishEvent, recordJobLog, resolveProjectRouting } from '../utils/db';
 import { WorkerStorage } from '../utils/storage';
 import { MontageScene, renderDialogueMontage } from './dialogue-montage';
+
+const execFileAsync = promisify(execFile);
 
 export async function renderDialogueProject(
   deps: { storage: WorkerStorage },
@@ -39,6 +44,7 @@ export async function renderDialogueProject(
         words,
         verified: scene.qaStatus === 'PASSED',
         cardText: scene.cardTextFr,
+        startFrameFromSec: scene.startFrameFromSec,
       });
     }
 
@@ -49,6 +55,16 @@ export async function renderDialogueProject(
         musicPath = join(workDir, 'music.mp3');
         await deps.storage.downloadToFile(music.s3Key, musicPath);
       }
+    }
+    // Sans piste choisie, une musique tendue et rythmée plutôt que le silence (le piano lent casse le rythme).
+    if (!musicPath) {
+      const chosen = BgmMoodEnum.safeParse(project.bgmMood).data;
+      const mood: BgmMood = !chosen || chosen === 'AUTO' || chosen === 'DRAMATIC_PIANO' ? 'TENSE_PULSE' : chosen;
+      const raw = await synthesizeMoodBgm(workDir, DIALOGUE_SCENES_FORMAT.sceneCount * DIALOGUE_SCENES_FORMAT.clipSeconds, mood);
+      // Le morceau généré est très faible : on le ramène au niveau d'une piste masterisée (-10 LUFS),
+      // pour que le réglage de volume de la musique donne le même résultat qu'avec une vraie piste.
+      musicPath = join(workDir, 'music.wav');
+      await execFileAsync('ffmpeg', ['-y', '-loglevel', 'error', '-i', raw, '-af', 'loudnorm=I=-10:TP=-1:LRA=11', '-ar', '48000', musicPath]);
     }
 
     const outputPath = join(workDir, 'final.mp4');

@@ -6,14 +6,12 @@ import { execFile } from 'child_process';
 import { statSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { promisify } from 'util';
-import type { DialogueLine, DialogueWordTimestamp } from '@virale/shared';
+import { DIALOGUE_SCENES_FORMAT, DialogueLine, DialogueWordTimestamp } from '@virale/shared';
 import { probeMediaDurationMs } from '../providers/implementations/tts/edge-tts.provider';
 import { detectSpeechWindow } from '../qa/clip-qa';
 
 const execFileAsync = promisify(execFile);
 
-/** Une vidéo de moins d'une minute n'est pas monétisable sur TikTok. */
-const MIN_TOTAL_SEC = 61.5;
 const FPS = 30;
 
 export interface MontageScene {
@@ -23,6 +21,8 @@ export interface MontageScene {
   /** Dialogue confirmé par la transcription : on peut couper au mot près. */
   verified: boolean;
   cardText?: string | null;
+  /** Le clip a démarré du précédent, à cette seconde de celui-ci. */
+  startFrameFromSec?: number | null;
 }
 
 export interface MontageRequest {
@@ -43,19 +43,32 @@ export interface TrimPlan {
 }
 
 export function planTrims(
-  clips: Array<{ durationSec: number; firstWordSec: number | null; lastWordSec: number | null }>,
-  minTotalSec = MIN_TOTAL_SEC,
+  clips: Array<{
+    durationSec: number;
+    firstWordSec: number | null;
+    lastWordSec: number | null;
+    /** Raccord : le clip commence sur sa première image. */
+    keepStart?: boolean;
+    /** Raccord : le clip suivant part exactement de cette seconde. */
+    fixedEndSec?: number | null;
+  }>,
+  minTotalSec: number = DIALOGUE_SCENES_FORMAT.minTotalSec,
 ): TrimPlan[] {
   const plans = clips.map((c) => ({
-    startSec: c.firstWordSec !== null && c.firstWordSec > 0.9 ? c.firstWordSec - 0.35 : 0,
-    endSec: c.lastWordSec !== null ? Math.min(c.durationSec, c.lastWordSec + 0.5) : c.durationSec,
+    startSec: !c.keepStart && c.firstWordSec !== null && c.firstWordSec > 0.9 ? c.firstWordSec - 0.35 : 0,
+    endSec:
+      c.fixedEndSec != null
+        ? Math.min(c.durationSec, c.fixedEndSec)
+        : c.lastWordSec !== null
+          ? Math.min(c.durationSec, c.lastWordSec + 0.5)
+          : c.durationSec,
   }));
   const total = () => plans.reduce((acc, p) => acc + (p.endSec - p.startSec), 0);
 
   // Rendre d'abord des fins de clips, puis des débuts, pour rester au-dessus d'une minute.
   let deficit = minTotalSec - total();
   if (deficit > 0) {
-    const room = plans.map((p, i) => clips[i].durationSec - p.endSec);
+    const room = plans.map((p, i) => (clips[i].fixedEndSec != null ? 0 : clips[i].durationSec - p.endSec));
     const available = room.reduce((a, b) => a + b, 0);
     if (available > 0) {
       const ratio = Math.min(1, deficit / available);
@@ -72,6 +85,64 @@ export function planTrims(
     deficit -= give;
   }
   return plans;
+}
+
+/** Zoom du plan serré : environ 8 % rognés de chaque côté, un personnage au bord perd un peu. */
+const TIGHT_ZOOM = 1.18;
+const MIN_SHOT_SEC = 1.2;
+
+/**
+ * Un clip est un plan fixe de 15 s : on alterne plan large et plan serré entre les répliques.
+ * Renvoie les plages en plan serré, en numéros d'image du segment (bornes incluses).
+ */
+export function planTightShots(
+  words: DialogueWordTimestamp[],
+  trimStartSec: number,
+  durationSec: number,
+  fps: number = FPS,
+): Array<[number, number]> {
+  const lines = new Map<number, { startSec: number; endSec: number }>();
+  for (const w of words) {
+    const line = lines.get(w.line) || { startSec: Infinity, endSec: 0 };
+    lines.set(w.line, {
+      startSec: Math.min(line.startSec, w.startMs / 1000),
+      endSec: Math.max(line.endSec, w.endMs / 1000),
+    });
+  }
+  const ordered = [...lines.entries()].sort((a, b) => a[0] - b[0]).map(([, line]) => line);
+  if (ordered.length === 0) return [];
+
+  // On coupe juste avant la réplique suivante, puis une fois dans le silence de fin.
+  const cutsSec = ordered.slice(1).map((line, i) => Math.max(ordered[i].endSec, line.startSec - 0.12));
+  cutsSec.push(ordered[ordered.length - 1].endSec + 0.7);
+
+  const total = Math.round(durationSec * fps);
+  const minFrames = Math.round(MIN_SHOT_SEC * fps);
+  const cuts = [0];
+  for (const sec of cutsSec) {
+    const frame = Math.round((sec - trimStartSec) * fps);
+    if (frame - cuts[cuts.length - 1] >= minFrames && total - frame >= minFrames) cuts.push(frame);
+  }
+  cuts.push(total);
+
+  const tight: Array<[number, number]> = [];
+  for (let i = 1; i + 1 < cuts.length; i += 2) tight.push([cuts[i], cuts[i + 1] - 1]);
+  return tight;
+}
+
+/** Filtre vidéo d'un segment : 1080×1920, avec les plans serrés incrustés sur leurs plages. */
+function segmentFilter(tight: Array<[number, number]>): string {
+  const source = `fps=${FPS},tpad=stop_mode=clone:stop_duration=1`;
+  const fill = (width: number, height: number) =>
+    `scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos`;
+  const wide = `${fill(1080, 1920)},crop=1080:1920`;
+  const finish = 'setsar=1,format=yuv420p';
+  if (tight.length === 0) return `${source},${wide},${finish}`;
+
+  // Cadrage un peu sous le centre : les personnages se tiennent plutôt dans le bas de l'image.
+  const close = `${fill(Math.round(540 * TIGHT_ZOOM) * 2, Math.round(960 * TIGHT_ZOOM) * 2)},crop=1080:1920:(iw-ow)/2:(ih-oh)*0.6`;
+  const enabled = tight.map(([from, to]) => `between(n,${from},${to})`).join('+');
+  return `${source},split[a][b];[a]${wide}[wide];[b]${close}[close];[wide][close]overlay=enable='${enabled}',${finish}`;
 }
 
 const STOPWORDS = new Set(
@@ -116,6 +187,15 @@ const WHITE = '{\\c&H00FFFFFF&}';
 
 function clean(value: string): string {
   return value.replace(/[{}\\]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+/** Tailles des morceaux de sous-titre : 3 mots au plus, jamais un mot seul en fin de réplique. */
+export function chunkSizes(count: number): number[] {
+  if (count <= 3) return count > 0 ? [count] : [];
+  const parts = Math.ceil(count / 3);
+  const sizes = Array.from({ length: parts }, () => Math.floor(count / parts));
+  for (let i = 0; i < count % parts; i++) sizes[i] += 1;
+  return sizes;
 }
 
 /** Remplit des lignes d'au plus `width` caractères ; renvoie les index des mots de chaque ligne. */
@@ -207,22 +287,30 @@ export function buildDialogueAss(params: {
     const ordered = [...byLine.entries()].sort((a, b) => a[0] - b[0]);
     const local = (ms: number) => ms / 1000 - scene.trimStartSec;
 
-    ordered.forEach(([line, words], i) => {
+    // Morceaux de 2 à 3 mots qui défilent avec la voix ; le mot fort reste en jaune dans son morceau.
+    const chunks: Array<{ words: DialogueWordTimestamp[]; highlight: number }> = [];
+    for (const [line, words] of ordered) {
+      const highlight = keywordIndex(
+        words.map((w) => w.word),
+        lines[line]?.keyword_fr,
+      );
+      let from = 0;
+      for (const size of chunkSizes(words.length)) {
+        chunks.push({ words: words.slice(from, from + size), highlight: highlight - from });
+        from += size;
+      }
+    }
+
+    chunks.forEach(({ words, highlight }, i) => {
       const start = Math.max(0, local(words[0].startMs) - 0.04);
       const spokenEnd = local(words[words.length - 1].endMs);
-      const nextStart = i + 1 < ordered.length ? local(ordered[i + 1][1][0].startMs) - 0.04 : null;
+      const nextStart = i + 1 < chunks.length ? local(chunks[i + 1].words[0].startMs) - 0.04 : null;
       // Le sous-titre reste jusqu'au suivant s'il arrive vite, sinon un court instant après la parole.
       const end = nextStart !== null && nextStart - spokenEnd < 0.7 ? nextStart : spokenEnd + 0.35;
-      const clampedEnd = Math.min(scene.durationSec, Math.max(start + 0.4, end));
+      const clampedEnd = Math.min(scene.durationSec, Math.max(start + 0.3, end));
       if (start >= scene.durationSec) return;
       const text = words.map((w) => w.word);
-      event(
-        1,
-        scene.offsetSec + start,
-        scene.offsetSec + clampedEnd,
-        'Cap',
-        wrapAss(text, keywordIndex(text, lines[line]?.keyword_fr), 32),
-      );
+      event(1, scene.offsetSec + start, scene.offsetSec + clampedEnd, 'Cap', wrapAss(text, highlight, 24));
     });
 
     const card = clean(scene.cardText || '');
@@ -254,7 +342,7 @@ YCbCr Matrix: TV.709
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Hook,Anton,118,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,8,2,8,40,40,200,1
 Style: Card,Anton,84,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,8,2,8,40,40,200,1
-Style: Cap,Anton,68,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,7,2,2,70,70,430,1
+Style: Cap,Anton,80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,7,2,2,70,70,430,1
 Style: End,Anton,68,&H0000FFFF,&H0000FFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,8,2,8,36,36,180,1
 
 [Events]
@@ -278,18 +366,53 @@ async function ffmpeg(args: string[], cwd: string): Promise<void> {
   });
 }
 
+/** Un blanc de plus d'une seconde entre deux répliques casse le rythme : on le signale. */
+export function gapIssues(words: DialogueWordTimestamp[]): string[] {
+  const lines = new Map<number, { start: number; end: number }>();
+  for (const w of words) {
+    if (typeof w.line !== 'number') continue;
+    const l = lines.get(w.line) || { start: Infinity, end: 0 };
+    lines.set(w.line, { start: Math.min(l.start, w.startMs), end: Math.max(l.end, w.endMs) });
+  }
+  const ordered = [...lines.entries()].sort((a, b) => a[0] - b[0]);
+  const issues: string[] = [];
+  for (let i = 1; i < ordered.length; i++) {
+    const gap = (ordered[i][1].start - ordered[i - 1][1].end) / 1000;
+    if (gap > 1) {
+      issues.push(`Blanc de ${gap.toFixed(1)} s entre les répliques ${ordered[i - 1][0] + 1} et ${ordered[i][0] + 1}.`);
+    }
+  }
+  return issues;
+}
+
+/** Fin de la parole dans un clip, ou null sans aucun mot. */
+export async function lastSpokenSec(
+  videoPath: string,
+  words: DialogueWordTimestamp[],
+  verified: boolean,
+): Promise<number | null> {
+  if (words.length === 0) return null;
+  const last = Math.max(...words.map((w) => w.endMs)) / 1000;
+  // Dialogue non confirmé : on ne coupe jamais avant la fin du son audible.
+  if (verified || !(await hasAudioStream(videoPath))) return last;
+  return Math.max(last, (await detectSpeechWindow(videoPath)).speechEndMs / 1000);
+}
+
 export async function renderDialogueMontage(req: MontageRequest): Promise<{ durationMs: number; fileSizeBytes: number }> {
   const clips = [];
-  for (const scene of req.scenes) {
+  for (const [i, scene] of req.scenes.entries()) {
     const durationSec = (await probeMediaDurationMs(scene.videoPath)) / 1000;
     const hasAudio = await hasAudioStream(scene.videoPath);
     const first = scene.words.length > 0 ? scene.words[0].startMs / 1000 : null;
-    let last = scene.words.length > 0 ? Math.max(...scene.words.map((w) => w.endMs)) / 1000 : null;
-    // Dialogue non confirmé : on ne coupe jamais avant la fin du son audible.
-    if (last !== null && !scene.verified && hasAudio) {
-      last = Math.max(last, (await detectSpeechWindow(scene.videoPath)).speechEndMs / 1000);
-    }
-    clips.push({ durationSec, hasAudio, firstWordSec: first, lastWordSec: last });
+    const last = await lastSpokenSec(scene.videoPath, scene.words, scene.verified);
+    clips.push({
+      durationSec,
+      hasAudio,
+      firstWordSec: first,
+      lastWordSec: last,
+      keepStart: scene.startFrameFromSec != null,
+      fixedEndSec: req.scenes[i + 1]?.startFrameFromSec ?? null,
+    });
   }
   const trims = planTrims(clips);
 
@@ -307,7 +430,7 @@ export async function renderDialogueMontage(req: MontageRequest): Promise<{ dura
       [
         '-ss', trim.startSec.toFixed(3), '-i', scene.videoPath, ...silent,
         '-map', '0:v:0', '-map', clips[i].hasAudio ? '0:a:0' : '1:a:0',
-        '-vf', `scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,fps=${FPS},tpad=stop_mode=clone:stop_duration=1,setsar=1,format=yuv420p`,
+        '-vf', segmentFilter(planTightShots(scene.words, trim.startSec, durationSec)),
         '-af', `aresample=48000,aformat=channel_layouts=stereo,apad,afade=t=in:d=0.02,afade=t=out:st=${(durationSec - 0.05).toFixed(3)}:d=0.05`,
         '-frames:v', String(frames), '-t', durationSec.toFixed(3),
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-c:a', 'pcm_s16le',

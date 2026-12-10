@@ -1,3 +1,6 @@
+import { completeScenePresence, departedNames, dropFalseCards, groundedNames, isGruntLine, pickHook, rankHookOptions } from '../dialogue/dialogue-scenes';
+import { buildDialogueClipPrompt } from '../dialogue/clip-prompt';
+import { clipHandoffSec, ContinuityScene, planContinuation } from '../dialogue/continuity';
 import { describe, expect, it } from 'vitest';
 import { estimateCostUsd, usdFromXaiTicks } from '../constants/pricing';
 import { alignDialogue, spreadDialogueTimings } from '../dialogue/alignment';
@@ -120,6 +123,123 @@ describe('scènes dialoguées', () => {
     expect(codes).toContain('WRONG_LINE_COUNT');
   });
 
+  it('signale un personnage qui disparaît pendant une action continue', () => {
+    const vanished = (extra: Record<string, unknown>) => {
+      const sb = board(5, LINES);
+      sb.scenes[0].characters_in_scene = [...(sb.scenes[0].characters_in_scene || []), 'Citron'];
+      Object.assign(sb.scenes[1], extra);
+      return lintDialogueScenes(sb).filter((i) => i.code === 'CHARACTER_VANISHED');
+    };
+    expect(vanished({ continue_from_previous: true, card_fr: '' }).map((i) => i.sceneIndex)).toEqual([2]);
+    expect(vanished({ continue_from_previous: false })).toEqual([]);
+    expect(vanished({ continue_from_previous: true, card_fr: '1 H PLUS TARD' })).toEqual([]);
+  });
+
+  it('ne signale pas un départ écrit', () => {
+    const sb = board(5, LINES);
+    sb.scenes[0].characters_in_scene = [...(sb.scenes[0].characters_in_scene || []), 'Citron'];
+    sb.scenes[0].end_state_en = 'Perle stays by the throne. Citron is gone.';
+    Object.assign(sb.scenes[1], { continue_from_previous: true, card_fr: '' });
+    expect(lintDialogueScenes(sb).filter((i) => i.code === 'CHARACTER_VANISHED')).toEqual([]);
+  });
+
+  it('reconnaît un départ sans confondre les autres tournures', () => {
+    const names = ['Pom', 'Cit', 'Fray'];
+    expect(departedNames('Only Fray remains standing. Cit is gone.', names)).toEqual(['Cit']);
+    expect(departedNames('Pom and Cit run away, Fray stays.', names)).toEqual(['Pom', 'Cit']);
+    expect(departedNames('Pom looks at the spot where Cit disappeared.', names)).toEqual(['Cit']);
+    expect(departedNames('Pom lies on the left side. The glow around Fray disappears.', names)).toEqual([]);
+    expect(departedNames('Pom has not left, his cape with wilted leaves. Fray\'s smile vanishes.', names)).toEqual([]);
+  });
+
+  it('ajoute aux présents ceux que l’état de début place dans la scène', () => {
+    const sb = board(5, LINES);
+    sb.cast_plan = [...(sb.cast_plan || []), { ...sb.cast_plan![0], name: 'Pom' }, { ...sb.cast_plan![0], name: 'Cit' }];
+    sb.scenes[2].start_state_en = 'Pom lies motionless nearby. Cit is gone from the courtyard.';
+    const listed = sb.scenes[2].characters_in_scene || [];
+    expect(completeScenePresence(sb).scenes[2].characters_in_scene).toEqual([...listed, 'Pom']);
+  });
+
+  it('refuse une accroche qui redit le titre et propose la mieux notée', () => {
+    const sb = board(5, LINES);
+    sb.title_fr = "L'humiliation de la myrtille";
+    sb.hook_title_fr = "L'HUMILIATION DE LA MYRTILLE";
+    sb.hook_options_fr = [
+      { text: "L'humiliation de la myrtille", clarity: 5, curiosity: 5, emotion: 5, fit: 5 },
+      { text: 'Révèle ton pouvoir ou disparais', clarity: 5, curiosity: 4, emotion: 5, fit: 5 },
+      { text: 'Elle cache un pouvoir', clarity: 4, curiosity: 4, emotion: 3, fit: 4 },
+    ];
+    expect(lintDialogueScenes(sb).some((i) => i.code === 'BAD_HOOK_TITLE' && i.severity === 'error')).toBe(true);
+    expect(rankHookOptions(sb).map((o) => [o.text, o.score])).toEqual([
+      ['Révèle ton pouvoir ou disparais', 19],
+      ['Elle cache un pouvoir', 15],
+    ]);
+    expect(pickHook(sb).hook_title_fr).toBe('Révèle ton pouvoir ou disparais');
+  });
+
+  it('garde à terre un blessé qui ne se relève pas', () => {
+    const names = ['Ana', 'Max', 'Vor'];
+    // Fins réelles des scènes 3 et 4 du test « Myrtille ».
+    const end3 = 'Max lying injured on the ground with bruises, Ana standing near him protectively, Vor towering over them';
+    const end4 = "Ana now shielding fallen Max with her body, her wilted leaf slightly reviving, Vor paused mid-strike";
+    expect(groundedNames(end3, end4, names)).toEqual(['Max']);
+    expect(groundedNames(end4, '', names)).toEqual(['Max']);
+    expect(groundedNames(end3, 'Max gets up slowly behind Ana', names)).toEqual([]);
+    expect(groundedNames("Ana on her knees after being pushed", 'Ana standing up facing Max', names)).toEqual([]);
+    expect(groundedNames('Vor towering over Max', '', names)).toEqual([]);
+
+    const prompt = buildDialogueClipPrompt({
+      characters: names.map((name) => ({ name, descriptionEn: name })),
+      dialogues: [{ speaker: 'Ana', line_fr: 'Je suis là.', emotion: '' }],
+      groundedNames: ['Max'],
+      reference: { kind: 'none' },
+    });
+    expect(prompt).toContain('Max stays down on the ground for the whole shot');
+  });
+
+  it('signale un ordre de bouger donné à un blessé', () => {
+    const sb = board(5, LINES);
+    sb.scenes[2].end_state_en = 'Max lying injured on the ground';
+    sb.scenes[3].continue_from_previous = true;
+    sb.scenes[3].characters_in_scene = ['Ana', 'Max'];
+    sb.scenes[3].end_state_en = 'Ana shielding fallen Max';
+    sb.scenes[3].dialogues = [
+      { speaker: 'Ana', line_fr: 'Max reste derrière moi.', emotion: '' },
+      { speaker: 'Max', line_fr: 'Pourquoi tu fais ça ?', emotion: '' },
+    ];
+    expect(lintDialogueScenes(sb).filter((i) => i.code === 'GROUNDED_MOVE').map((i) => i.sceneIndex)).toEqual([4]);
+  });
+
+  it('signale un monologue', () => {
+    const monologue = (speakers: string[]) => {
+      const sb = board(5, LINES);
+      sb.scenes[3].dialogues = speakers.map((speaker, i) => ({ ...LINES[i], speaker }));
+      sb.scenes[3].characters_in_scene = [...new Set([...(sb.scenes[3].characters_in_scene || []), ...speakers])];
+      return lintDialogueScenes(sb).filter((i) => i.code === 'MONOLOGUE').map((i) => i.sceneIndex);
+    };
+    expect(monologue(['Perle', 'Perle', 'Perle', 'Perle', 'Perle'])).toEqual([4]);
+    expect(monologue(['Perle', 'Perle', 'Perle', 'Cédric', 'Perle'])).toEqual([4]);
+    expect(monologue(['Perle', 'Perle', 'Cédric', 'Perle', 'Perle'])).toEqual([]);
+  });
+
+  it('refuse les grognements comme répliques', () => {
+    expect(isGruntLine('GRRRR...')).toBe(true);
+    expect(isGruntLine('GRR... dernière.')).toBe(true);
+    expect(isGruntLine('Argh !')).toBe(true);
+    expect(isGruntLine('Gare à toi, Rai !')).toBe(false);
+    expect(isGruntLine('Grand-mère arrive.')).toBe(false);
+    const sb = board(5, LINES);
+    sb.scenes[1].dialogues![0] = { ...sb.scenes[1].dialogues![0], line_fr: 'GRRRR...' };
+    expect(lintDialogueScenes(sb).filter((i) => i.code === 'NON_VERBAL_LINE').map((i) => i.sceneIndex)).toEqual([2]);
+  });
+
+  it('ne garde que les cartons de saut dans le temps', () => {
+    const sb = board(5, LINES);
+    const cards = ['SOUDAIN...', 'AU MÊME MOMENT', '1 H PLUS TÔT', 'LE LENDEMAIN', '3 JOURS PLUS TARD'];
+    sb.scenes.forEach((s, i) => Object.assign(s, { card_fr: cards[i], continue_from_previous: i === 4 }));
+    expect(dropFalseCards(sb).scenes.map((s) => s.card_fr)).toEqual(['', '', '1 H PLUS TÔT', 'LE LENDEMAIN', '']);
+  });
+
   it('bloque une scène trop bavarde pour 15 s', () => {
     const long = line('Piment', 'un deux trois quatre cinq six sept huit neuf dix');
     expect(findBlockingDialogueProblems([{ order: 1, dialogues: [long, long, long, long] }])).toHaveLength(1);
@@ -153,5 +273,49 @@ describe('tarif vidéo', () => {
     expect(usdFromXaiTicks(21_200_000_000)).toBeCloseTo(2.12, 2);
     expect(estimateCostUsd({ model: 'grok-imagine-video-1.5', videoSeconds: 15, resolution: '480p' })).toBeCloseTo(1.2, 2);
     expect(usdFromXaiTicks(undefined)).toBeNull();
+  });
+});
+
+describe('raccord entre clips', () => {
+  const scene = (order: number, names: string[], extra: Partial<ContinuityScene> = {}): ContinuityScene => ({
+    order,
+    continueFromPrevious: order > 1,
+    charactersInScene: names,
+    dialogues: [{ speaker: names[0], line_fr: 'Oui.' }],
+    ...extra,
+  });
+
+  it('part du clip précédent et garde ceux qui restent à l’écran sans parler', () => {
+    const scenes = [
+      scene(1, ['Raisin', 'Fraise', 'Citron']),
+      scene(2, ['Fraise', 'Raisin'], { startFrameFromSec: 12.3 }),
+      scene(3, ['Fraise']),
+    ];
+    expect(planContinuation(scenes, 2)).toEqual({ fromPrevious: true, silentNames: ['Citron'] });
+    expect(planContinuation(scenes, 3)).toEqual({ fromPrevious: true, silentNames: ['Raisin', 'Citron'] });
+  });
+
+  it('garde l’image propre à la scène pour un nouveau personnage, une ellipse ou une coupe', () => {
+    const first = scene(1, ['Raisin', 'Fraise']);
+    const own = { fromPrevious: false, silentNames: [] };
+    expect(planContinuation([first, scene(2, ['Fraise', 'Citron'])], 2)).toEqual(own);
+    expect(planContinuation([first, scene(2, ['Fraise'], { cardTextFr: '1 H PLUS TARD' })], 2)).toEqual(own);
+    expect(planContinuation([first, scene(2, ['Fraise'], { continueFromPrevious: false })], 2)).toEqual(own);
+    expect(planContinuation([first], 1)).toEqual(own);
+  });
+
+  it('ne fait pas revenir un personnage parti à la scène précédente', () => {
+    const scenes = [
+      scene(1, ['Raisin', 'Fraise', 'Citron'], { endStateEn: 'Citron runs away. Raisin stays.' }),
+      scene(2, ['Raisin']),
+    ];
+    expect(planContinuation(scenes, 2)).toEqual({ fromPrevious: true, silentNames: ['Fraise'] });
+  });
+
+  it('quitte le clip après la dernière réplique, sans passer sous la durée minimale', () => {
+    expect(clipHandoffSec(8, 15)).toBeCloseTo(12.3, 2);
+    expect(clipHandoffSec(13, 15)).toBeCloseTo(13.5, 2);
+    expect(clipHandoffSec(14.9, 15)).toBe(15);
+    expect(clipHandoffSec(null, 15)).toBe(15);
   });
 });

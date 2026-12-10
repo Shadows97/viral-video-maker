@@ -104,6 +104,19 @@ export async function synthesizeMoodBgm(
       postFilter = 'lowpass=f=1400,aecho=0.8:0.88:260:0.3';
       break;
     }
+    case 'TENSE_PULSE': {
+      // Tension rythmée (120 bpm) : battement grave, basse en croches Dm -> Bb -> Gm -> A, tic à contretemps, nappe.
+      const bass =
+        'if(lt(mod(floor(t/4),4),1),73.42,if(lt(mod(floor(t/4),4),2),58.27,if(lt(mod(floor(t/4),4),3),49.00,55.00)))';
+      expr = [
+        '0.55*exp(-16*mod(t,0.5))*sin(2*PI*58*mod(t,0.5))',
+        `+0.20*exp(-7*mod(t,0.25))*(sin(2*PI*${bass}*t)+0.6*sin(4*PI*${bass}*t))`,
+        '+0.035*exp(-60*mod(t+0.25,0.5))*sin(2*PI*5200*t)',
+        '+0.06*(0.6+0.4*sin(2*PI*0.25*t))*sin(2*PI*293.66*t)',
+      ].join('');
+      postFilter = 'lowpass=f=6000,aecho=0.8:0.6:120:0.15';
+      break;
+    }
     case 'LIGHT_PLUCK': {
       // Gentle warm comedic/story pluck: C -> Am -> F -> G (1.0s soft plucks)
       expr = [
