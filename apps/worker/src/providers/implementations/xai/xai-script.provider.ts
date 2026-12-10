@@ -68,6 +68,16 @@ function normalizeStoryboardComputedFields(raw: StructuredStoryboard): Structure
   };
 }
 
+/** Rappel de l'ordre gauche-droite, identique à celui utilisé pour les images des scènes. */
+export function slotOrderDirective(slotNames: string[], specs?: Array<{ consistencyTokensEn: string }>): string {
+  if (!specs || specs.length < 2) return '';
+  const order = specs
+    .slice(0, slotNames.length)
+    .map((c, idx) => `${slotNames[idx].toLowerCase()} = ${c.consistencyTokensEn}`)
+    .join('; ');
+  return ` STRICT left-to-right order, do not swap anyone: ${order}.`;
+}
+
 export class XaiScriptProvider implements IScriptProvider {
   readonly name = 'xai';
 
@@ -751,6 +761,7 @@ Format JSON strict :
 CHOSEN VISUAL STYLE (${stylePreset.id}):
 ${activeArtDirection}
 - ${backdropRule}${sheetFruitRuleEn}
+- Place the locked profiles left to right in EXACTLY their Slot order. Never reorder them by role, age or importance.
 - A monster, demon or creature antagonist listed in the profiles keeps its own nature (never turn it into a fruit) and is drawn clearly taller than the others.
 - Write 100% in natural English ONLY (ASCII letters only, strip French accents).`;
 
@@ -794,7 +805,8 @@ Write the complete character reference sheet prompt in English now, strictly in 
 
     return {
       data: {
-        prompt: stripFrenchAccents(parsed.prompt),
+        // Les images des scènes désignent chaque personnage par sa place : l'ordre est imposé ici aussi.
+        prompt: stripFrenchAccents(`${parsed.prompt}${slotOrderDirective(slotNames, req.characterSpecs)}`),
         characterNames: parsed.character_names.map((n) => stripFrenchAccents(n)),
       },
       usage: {

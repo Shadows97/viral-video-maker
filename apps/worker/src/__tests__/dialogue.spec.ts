@@ -1,3 +1,4 @@
+import { slotOrderDirective } from '../providers/implementations/xai/xai-script.provider';
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, rmSync } from 'fs';
@@ -178,5 +179,15 @@ describe('rythme du dialogue', () => {
     expect(gapIssues([w(0, 0, 900), w(1, 1500, 2000), w(2, 3400, 4000)])).toEqual([
       'Blanc de 1.4 s entre les répliques 2 et 3.',
     ]);
+  });
+});
+
+describe('ordre des personnages sur la fiche', () => {
+  it('reprend l’ordre utilisé pour les images des scènes', () => {
+    const specs = ['red apple', 'smooth orange', 'banana with brown spot'].map((consistencyTokensEn) => ({ consistencyTokensEn }));
+    expect(slotOrderDirective(['Far left', 'Center', 'Far right'], specs)).toBe(
+      ' STRICT left-to-right order, do not swap anyone: far left = red apple; center = smooth orange; far right = banana with brown spot.',
+    );
+    expect(slotOrderDirective(['Far left'], specs.slice(0, 1))).toBe('');
   });
 });

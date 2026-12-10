@@ -12,6 +12,7 @@ import {
   DialogueLine,
   DIALOGUE_SCENES_FORMAT,
   getCharacterStylePreset,
+  effectiveStyleId,
   isDialogueFormat,
   isDialogueScenesFormat,
   IVideoProvider,
@@ -332,7 +333,10 @@ export class PipelineProcessors {
           fullScript: project.fullScript,
           visualBible: project.visualBible as VisualBible,
           projectFormat,
-          characterStyleId: (project.characterStyleId || 'FRUITS_PIXAR_CUTE') as CharacterStyleId,
+          characterStyleId: effectiveStyleId(
+            project.characterStyleId,
+            project.scenes.map((s) => s.imagePrompt),
+          ),
           customStylePrompt: project.customStylePrompt || undefined,
           expectedCharacterNames: sceneCharNames,
           signaturePropEn: project.signaturePropEn || undefined,
@@ -401,13 +405,18 @@ export class PipelineProcessors {
 
   async handleRegenerateCharacterPortrait(projectId: string, characterId: string): Promise<void> {
     const [project, char] = await Promise.all([
-      prisma.project.findUniqueOrThrow({ where: { id: projectId } }),
+      prisma.project.findUniqueOrThrow({
+        where: { id: projectId },
+        include: { scenes: { select: { imagePrompt: true } } },
+      }),
       prisma.characterOption.findUniqueOrThrow({ where: { id: characterId } }),
     ]);
     const { routing } = await resolveProjectRouting(projectId);
     const imageProvider = this.registry.getImage(routing.image.provider);
     const apiKey = await getDecryptedProviderKey(routing.image.provider);
-    const stylePreset = getCharacterStylePreset(project.characterStyleId);
+    const stylePreset = getCharacterStylePreset(
+      effectiveStyleId(project.characterStyleId, (project.scenes || []).map((s) => s.imagePrompt)),
+    );
     const stylePrefix =
       project.characterStyleId === 'CUSTOM_STYLE' && project.customStylePrompt?.trim()
         ? project.customStylePrompt.trim()
@@ -475,7 +484,10 @@ export class PipelineProcessors {
     const { routing } = await resolveProjectRouting(projectId);
     const scriptProvider = this.registry.getScript(routing.script.provider);
     const apiKey = await getDecryptedProviderKey(routing.script.provider);
-    const resolvedStyle = (characterStyleId || project.characterStyleId || 'FRUITS_PIXAR_CUTE') as CharacterStyleId;
+    const resolvedStyle = effectiveStyleId(
+      characterStyleId || project.characterStyleId,
+      project.scenes.map((s) => s.imagePrompt),
+    );
 
     const expectedNames = Array.from(
       new Set(
@@ -648,6 +660,7 @@ export class PipelineProcessors {
         where: { id: projectId },
         include: {
           characters: { where: { isSelected: true }, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }] },
+          scenes: { select: { imagePrompt: true } },
         },
       }),
       prisma.scene.findUniqueOrThrow({ where: { id: sceneId } }),
@@ -665,7 +678,9 @@ export class PipelineProcessors {
       Boolean(project.characterSheetImageKey) &&
       project.characterSheetMode !== 'INDIVIDUAL_PORTRAITS';
 
-    const stylePreset = getCharacterStylePreset(project.characterStyleId);
+    const stylePreset = getCharacterStylePreset(
+      effectiveStyleId(project.characterStyleId, (project.scenes || []).map((s) => s.imagePrompt)),
+    );
     const activeArtDirection =
       project.characterStyleId === 'CUSTOM_STYLE' && project.customStylePrompt?.trim()
         ? project.customStylePrompt.trim()

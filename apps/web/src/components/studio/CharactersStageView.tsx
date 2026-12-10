@@ -24,6 +24,7 @@ import {
   CHARACTER_STYLE_PRESETS,
   CharacterStyleId,
   getCharacterStylePreset,
+  styleConflictsWithStory,
   isUnifiedSheetMode,
   isDialogueFormat,
 } from '@virale/shared';
@@ -453,6 +454,16 @@ export function CharactersStageView({
             <Palette className="h-3.5 w-3.5 text-fuchsia-400" />
             <span>2. Style visuel des personnages (valable en Planche comme en Portraits)</span>
           </div>
+
+          {styleConflictsWithStory(
+            styleId,
+            project.scenes.map((s) => s.imagePrompt),
+          ) && (
+            <p className="mb-3 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200">
+              Votre histoire est écrite avec des fruits : ce style les remplacerait. Les images utiliseront le style
+              « Fruits 3D Pixar Mignon ». Pour garder le rendu de votre choix, prenez un style « Fruits ».
+            </p>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-5">
             {CHARACTER_STYLE_PRESETS.map((preset) => {

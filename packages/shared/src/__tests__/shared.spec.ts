@@ -1,3 +1,4 @@
+import { effectiveStyleId, styleConflictsWithStory } from '../constants/character-templates';
 import { describe, it, expect } from 'vitest';
 import {
   CHARACTER_STYLE_PRESETS,
@@ -363,5 +364,19 @@ describe('@virale/shared storyboard, routing & stage gates', () => {
     expect(v42Codes).toContain('TOO_FEW_SCENES_FOR_PACING');
     expect(v42Codes).toContain('ROBOTIC_NARRATION_DIALOGUE');
     expect(v42Codes).toContain('EMPTY_DIALOGUE_SCENE');
+  });
+});
+
+describe('style et histoire', () => {
+  const fruits = ['Close-up on Pomo the red apple pointing at Bano the banana', 'Oran the orange smirking'];
+  const humans = ['Close-up on a tired father in an orange shirt', 'The son stands near a fruit stall'];
+
+  it('ne laisse pas un style effacer les fruits de l’histoire', () => {
+    expect(styleConflictsWithStory('CRYSTAL_GEMS_3D', fruits)).toBe(true);
+    expect(effectiveStyleId('CRYSTAL_GEMS_3D', fruits)).toBe('FRUITS_PIXAR_CUTE');
+    expect(effectiveStyleId('FRUITS_DARK_FANTASY', fruits)).toBe('FRUITS_DARK_FANTASY');
+    expect(effectiveStyleId('CUSTOM_STYLE', fruits)).toBe('CUSTOM_STYLE');
+    expect(effectiveStyleId('CRYSTAL_GEMS_3D', humans)).toBe('CRYSTAL_GEMS_3D');
+    expect(effectiveStyleId(null, humans)).toBe('FRUITS_PIXAR_CUTE');
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { isDialogueFormat } from '@virale/shared';
+import { DIALOGUE_SCENES_FORMAT, estimateCostUsd, isDialogueFormat } from '@virale/shared';
 import { useState } from 'react';
 import {
   CheckCircle2,
@@ -34,7 +34,17 @@ export function ScenesStageView({ project, onRefresh, onStageValidated }: Scenes
   const allImagesReady = totalScenes > 0 && readyImages === totalScenes;
 
   const aiVideoScenesCount = project.scenes.filter((s) => s.videoMode === 'AI').length;
-  const estVideoCost = (aiVideoScenesCount * 4 * 0.05).toFixed(2);
+  // Les scènes dialoguées tournent des clips de 15 s, bien plus chers que les plans courts.
+  const clipCostUsd =
+    project.projectFormat === 'DIALOGUE_SCENES'
+      ? estimateCostUsd({
+          model: 'grok-imagine-video-1.5',
+          videoSeconds: DIALOGUE_SCENES_FORMAT.clipSeconds,
+          resolution: project.videoResolution || '720p',
+          inputImagesCount: 2,
+        })
+      : 4 * 0.05;
+  const estVideoCost = (aiVideoScenesCount * clipCostUsd).toFixed(2);
 
   async function handleGenerateImages(force = false) {
     setBusy(true);

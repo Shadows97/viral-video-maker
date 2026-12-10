@@ -481,3 +481,31 @@ export function isUnifiedSheetMode(mode?: string | null): boolean {
 export function stripFrenchAccents(input: string): string {
   return input.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
+
+/** Espèces fruits/légumes telles qu'elles sont écrites dans les prompts d'images (« Pomo the red apple »). */
+const FRUIT_SPECIES =
+  /\b(?:apple|banana|mango|pear|kiwi|strawberry|blueberry|raspberry|blackberry|cranberry|lemon|lime|grape|pineapple|cherry|peach|melon|watermelon|fig|pomegranate|durian|avocado|coconut|papaya|lychee|plum|apricot|tomato|carrot|chili pepper|anthropomorphic (?:orange|fruit)|orange (?:peel|rind|skin))\b/i;
+
+/** L'histoire est écrite avec des personnages-fruits (au moins un plan sur deux en nomme un). */
+export function isFruitStory(scenePrompts: Array<string | null | undefined>): boolean {
+  const prompts = scenePrompts.filter((p): p is string => Boolean(p?.trim()));
+  return prompts.length > 0 && prompts.filter((p) => FRUIT_SPECIES.test(p)).length * 2 >= prompts.length;
+}
+
+/** Un style non fruit effacerait les fruits de l'histoire (humains en cristal, humains Pixar…). */
+export function styleConflictsWithStory(
+  styleId: string | null | undefined,
+  scenePrompts: Array<string | null | undefined>,
+): boolean {
+  if (!styleId || styleId === 'CUSTOM_STYLE' || styleId.startsWith('FRUITS_')) return false;
+  return isFruitStory(scenePrompts);
+}
+
+/** Style réellement appliqué aux images : jamais un style qui contredit l'histoire écrite. */
+export function effectiveStyleId(
+  styleId: string | null | undefined,
+  scenePrompts: Array<string | null | undefined>,
+): CharacterStyleId {
+  if (!styleId || styleConflictsWithStory(styleId, scenePrompts)) return 'FRUITS_PIXAR_CUTE';
+  return styleId as CharacterStyleId;
+}
