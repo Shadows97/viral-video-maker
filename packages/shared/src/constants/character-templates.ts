@@ -231,7 +231,7 @@ export const NICHE_PRESETS: NichePreset[] = [
     id: 'CUSTOM_NICHE',
     labelFr: 'Autre thème (libre)',
     badge: 'Sur mesure',
-    shortDescFr: 'Décrivez librement votre univers en une phrase dans « Ma touche personnelle ».',
+    shortDescFr: 'Décrivez librement votre univers en une phrase dans « Un détail à vous ».',
     defaultStyleId: 'CUSTOM_STYLE',
     promptInjectionFr: 'Suivre librement la niche décrite par l’utilisateur tout en gardant un seul lieu et des personnages lisibles.',
     safetyGuardEn: 'Original fictional characters only. No real people without consent, no brand logos, no copyrighted IP.',

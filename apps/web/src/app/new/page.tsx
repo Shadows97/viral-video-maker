@@ -48,9 +48,20 @@ const LANG_OPTIONS = [
   { code: 'de', label: 'Allemand (DE)' },
 ];
 
+const FORMAT_OPTIONS: Array<{ id: ProjectFormat; label: string; hint: string; Icon: typeof Mic }> = [
+  {
+    id: 'DIALOGUE_SCENES',
+    label: 'Scènes dialoguées',
+    hint: 'Les personnages se parlent. 5 scènes de 15 s. Recommandé.',
+    Icon: MessagesSquare,
+  },
+  { id: 'ANIMATED_SHORT', label: 'Mini-film à plans courts', hint: '12 à 16 scènes très courtes.', Icon: Clapperboard },
+  { id: 'FACELESS_NARRATION', label: 'Histoire racontée', hint: 'Une voix off sur des images animées.', Icon: Mic },
+];
+
 export default function NewProjectPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<'research' | 'manual'>('research');
+  const [tab, setTab] = useState<'research' | 'manual'>('manual');
   const [presets, setPresets] = useState<PresetDto[]>([]);
   const [presetId, setPresetId] = useState<string>('');
   const [projectFormat, setProjectFormat] = useState<ProjectFormat>('DIALOGUE_SCENES');
@@ -93,6 +104,17 @@ export default function NewProjectPage() {
       resolution: videoResolution,
       inputImagesCount: 2,
     });
+
+  const niche = NICHE_PRESETS.find((n) => n.id === nicheId);
+  const formula = VIRAL_FORMULA_PRESETS.find((f) => f.id === viralFormula);
+  const summary = [
+    FORMAT_OPTIONS.find((f) => f.id === projectFormat)?.label,
+    niche?.labelFr,
+    CHARACTER_STYLE_PRESETS.find((s) => s.id === characterStyleId)?.name,
+    isScenes ? `environ ${scenesCostUsd.toFixed(2)} $ de clips` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   // Research state
   const [topic, setTopic] = useState('histoire de fruits drame famille');
@@ -201,10 +223,10 @@ export default function NewProjectPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-white">
-          Étape 1 — Trouver une idée et lancer votre vidéo
+          Étape 1 — Votre histoire
         </h1>
         <p className="text-sm text-zinc-400">
-          Cherchez une histoire qui cartonne cette semaine (en français, espagnol ou anglais) ou écrivez directement votre propre idée.
+          Écrivez votre histoire ou cherchez une idée. Le reste est déjà réglé.
         </p>
       </div>
 
@@ -214,327 +236,221 @@ export default function NewProjectPage() {
         </div>
       )}
 
-      {/* Format de Vidéo & Niche */}
-      <div className="space-y-5 rounded-2xl border border-studio-border bg-studio-panel p-5">
-        <div>
-          <span className="mb-2 block text-xs font-semibold text-zinc-300">
-            Quel genre de vidéo voulez-vous créer ?
+      {/* Réglages pré-remplis, repliés par défaut */}
+      <details className="group rounded-2xl border border-studio-border bg-studio-panel">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5">
+          <span className="min-w-0">
+            <span className="block text-xs font-semibold text-zinc-300">Réglages de la vidéo (déjà prêts)</span>
+            <span className="block text-xs text-zinc-400">{summary}</span>
           </span>
-          <div className="grid gap-3 md:grid-cols-3">
-            <button
-              type="button"
-              onClick={() => handleSelectFormat('DIALOGUE_SCENES')}
-              className={`rounded-xl border p-3.5 text-left transition ${
-                isScenes
-                  ? 'border-emerald-500 bg-emerald-600/20 text-white'
-                  : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
-              }`}
-            >
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <MessagesSquare className="h-4 w-4 text-emerald-400" />
-                Scènes dialoguées (Recommandé)
-              </div>
-              <p className="mt-1 text-xs text-zinc-400">
-                5 scènes de 15 s où les personnages se répondent, dialogue vérifié, sous-titres calés sur la voix.
-              </p>
-            </button>
+          <span className="shrink-0 rounded-lg border border-studio-border px-3 py-1.5 text-xs font-semibold text-violet-300">
+            <span className="group-open:hidden">Modifier</span>
+            <span className="hidden group-open:inline">Fermer</span>
+          </span>
+        </summary>
 
-            <button
-              type="button"
-              onClick={() => handleSelectFormat('ANIMATED_SHORT')}
-              className={`rounded-xl border p-3.5 text-left transition ${
-                projectFormat === 'ANIMATED_SHORT'
-                  ? 'border-fuchsia-500 bg-fuchsia-600/20 text-white'
-                  : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
-              }`}
-            >
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Clapperboard className="h-4 w-4 text-fuchsia-400" />
-                Mini-film à plans courts
-              </div>
-              <p className="mt-1 text-xs text-zinc-400">
-                Personnages parlants de plus d’une minute, histoire en 12 à 16 scènes, suite possible en Partie 2.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSelectFormat('FACELESS_NARRATION')}
-              className={`rounded-xl border p-3.5 text-left transition ${
-                projectFormat === 'FACELESS_NARRATION'
-                  ? 'border-violet-500 bg-violet-600/20 text-white'
-                  : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
-              }`}
-            >
-              <div className="flex items-center gap-2 text-sm font-bold">
-                <Mic className="h-4 w-4 text-violet-400" />
-                Histoire racontée (voix off)
-              </div>
-              <p className="mt-1 text-xs text-zinc-400">
-                Une voix raconte l’histoire par-dessus des images animées. Idéal faits réels, énigmes et récits courts.
-              </p>
-            </button>
-          </div>
-        </div>
-
-        {/* 12 Cartes de Niches */}
-        <div>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-zinc-300">
-              Thème / Niche de votre histoire
-            </span>
-            <span className="text-[11px] text-zinc-400">
-              Personnages 100 % inventés · aucune vraie personne ni marque copiée
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-            {NICHE_PRESETS.map((niche) => (
+        <div className="space-y-5 border-t border-studio-border p-5">
+          <div className="grid gap-2 md:grid-cols-3">
+            {FORMAT_OPTIONS.map(({ id, label, hint, Icon }) => (
               <button
-                key={niche.id}
+                key={id}
                 type="button"
-                onClick={() => {
-                  setNicheId(niche.id);
-                  setCharacterStyleId(niche.defaultStyleId);
-                }}
-                className={`rounded-xl border p-2.5 text-left transition ${
-                  nicheId === niche.id
+                aria-pressed={projectFormat === id}
+                onClick={() => handleSelectFormat(id)}
+                className={`rounded-xl border p-3 text-left transition ${
+                  projectFormat === id
                     ? 'border-violet-500 bg-violet-600/20 text-white'
                     : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1 text-xs font-bold text-white">
-                  <span className="truncate">{niche.labelFr}</span>
-                  <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[9px] text-zinc-200">
-                    {niche.badge}
-                  </span>
-                </div>
-                <p className="mt-0.5 line-clamp-2 text-[10px] text-zinc-400">{niche.shortDescFr}</p>
+                <span className="flex items-center gap-2 text-sm font-bold">
+                  <Icon className="h-4 w-4 text-violet-400" />
+                  {label}
+                </span>
+                <span className="mt-1 block text-[11px] text-zinc-400">{hint}</span>
               </button>
             ))}
           </div>
-        </div>
 
-        {/* Ma touche personnelle & Mécanique */}
-        <div className="grid gap-3 md:grid-cols-2">
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-emerald-300">
-              Ma touche personnelle (facultatif — ce qui rend votre vidéo unique)
-            </span>
-            <input
-              value={userTwist}
-              onChange={(e) => setUserTwist(e.target.value)}
-              placeholder="Ex: Une valise rose laissée devant la porte à minuit, une clé cassée..."
-              className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
-              Mécanique à garder d’une vidéo qui marche (facultatif)
-            </span>
-            <input
-              value={keptMechanic}
-              onChange={(e) => setKeptMechanic(e.target.value)}
-              placeholder="Ex: Enfant rejeté pour une marque visible, retournement par un ticket caché..."
-              className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-violet-500 focus:outline-none"
-            />
-          </label>
-        </div>
-
-        {isDialogueFormat(projectFormat) && (
-          <div className="space-y-4 border-t border-studio-border pt-4">
-            <div>
-              <span className="mb-2 block text-xs font-semibold text-fuchsia-300">
-                Type d’histoire (structure du scénario)
-              </span>
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {VIRAL_FORMULA_PRESETS.map((vf) => (
-                  <button
-                    key={vf.id}
-                    type="button"
-                    onClick={() => {
-                      setViralFormula(vf.id);
-                      setCharacterStyleId(vf.recommendedStyleId);
-                    }}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      viralFormula === vf.id
-                        ? 'border-fuchsia-500 bg-fuchsia-600/20 text-white'
-                        : 'border-studio-border bg-studio-bg text-zinc-400 hover:border-zinc-600'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 text-xs font-bold text-white">
-                      <span>{vf.name}</span>
-                      <span className="rounded bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] text-fuchsia-300">
-                        {vf.badge}
-                      </span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-zinc-400">{vf.description}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-3">
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
-                  Style visuel des personnages
-                </span>
-                <select
-                  value={characterStyleId}
-                  onChange={(e) => setCharacterStyleId(e.target.value as CharacterStyleId)}
-                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
-                >
-                  {CHARACTER_STYLE_PRESETS.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {isScenes ? (
-                <label className="block">
-                  <span className="mb-1.5 block text-xs font-semibold text-emerald-300">
-                    Plafond de dépense pour les clips
-                  </span>
-                  <select
-                    value={videoBudgetUsd}
-                    onChange={(e) => setVideoBudgetUsd(Number(e.target.value))}
-                    className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none"
-                  >
-                    {[8, 12, 15, 22, 30].map((v) => (
-                      <option key={v} value={v}>
-                        {v} $ maximum
-                      </option>
-                    ))}
-                  </select>
-                  <span className="mt-1 block text-[11px] text-zinc-400">
-                    5 clips ≈ {scenesCostUsd.toFixed(2)} $, plus environ {(scenesCostUsd / 5).toFixed(2)} $ par clip refait.
-                  </span>
-                </label>
-              ) : (
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
-                  Comment faire parler les personnages ?
-                </span>
-                <select
-                  value={audioMode}
-                  onChange={(e) => setAudioMode(e.target.value as ProjectAudioMode)}
-                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
-                >
-                  <option value="NATIVE_VIDEO">
-                    Voix directe du clip (Recommandé · bouche 100 % synchro)
-                  </option>
-                  <option value="HYBRID_LIPSYNC_TTS">
-                    Voix fixes synchronisées (Google Gemini / Gratuite)
-                  </option>
-                  <option value="NATIVE_LIPSYNC_STS">
-                    Voix de studio (timbre verrouillé ElevenLabs)
-                  </option>
-                  <option value="MULTI_VOICE_TTS">
-                    Plusieurs voix off (une par personnage)
-                  </option>
-                  <option value="SINGLE_TTS">
-                    Une seule voix off qui raconte
-                  </option>
-                </select>
-              </label>
-              )}
-
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-fuchsia-300">
-                  Qualité &amp; coût des clips vidéo
-                </span>
-                <select
-                  value={videoResolution}
-                  onChange={(e) => setVideoResolution(e.target.value as VideoResolution)}
-                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-fuchsia-500 focus:outline-none"
-                >
-                  <option value="720p">Standard HD (720p · conseillé)</option>
-                  <option value="480p">Mode Économique (480p)</option>
-                </select>
-              </label>
-            </div>
-
-            <div className="grid gap-3 md:grid-cols-2">
-              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-studio-border bg-studio-bg px-3.5 py-2.5 text-xs text-zinc-200">
-                <input
-                  type="checkbox"
-                  checked={isPartOneCliffhanger}
-                  onChange={(e) => setIsPartOneCliffhanger(e.target.checked)}
-                />
-                <span>
-                  <strong>Prévoir en 2 parties</strong> — arrêter la Partie 1 juste avant le retournement (donne envie d’aller voir la Partie 2)
-                </span>
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-zinc-400">
-                  {isScenes ? 'Texte affiché à la fin' : 'Question finale affichée à la fin (10 mots max)'}
-                </span>
-                <input
-                  value={isScenes ? sceneEndingText : endingCtaText}
-                  onChange={(e) =>
-                    isScenes ? setSceneEndingText(e.target.value) : setEndingCtaText(e.target.value)
-                  }
-                  placeholder="Ex: Tu lui pardonnerais, toi ?"
-                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2 text-xs text-white focus:border-fuchsia-500 focus:outline-none"
-                />
-              </label>
-            </div>
-          </div>
-        )}
-
-        <details className="rounded-xl border border-studio-border/70 bg-studio-bg/50 px-3.5 py-2.5">
-          <summary className="cursor-pointer text-xs font-semibold text-zinc-400 hover:text-zinc-200">
-            Options avancées (facultatif — réglage des moteurs IA et style écrit)
-          </summary>
-          <div className="mt-3 grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2">
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
-                Configuration automatique choisie
-              </span>
+              <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Univers des personnages</span>
               <select
-                value={presetId}
-                onChange={(e) => setPresetId(e.target.value)}
+                value={nicheId}
+                onChange={(e) => {
+                  const next = NICHE_PRESETS.find((n) => n.id === e.target.value);
+                  if (!next) return;
+                  setNicheId(next.id);
+                  setCharacterStyleId(next.defaultStyleId);
+                }}
                 className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
               >
-                {presets.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
+                {NICHE_PRESETS.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.labelFr}
                   </option>
                 ))}
               </select>
+              <span className="mt-1 block text-[11px] text-zinc-400">{niche?.shortDescFr}</span>
             </label>
 
+            {isDialogueFormat(projectFormat) && (
+              <>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Type d’histoire</span>
+                  <select
+                    value={viralFormula}
+                    onChange={(e) => {
+                      const next = VIRAL_FORMULA_PRESETS.find((f) => f.id === e.target.value);
+                      if (!next) return;
+                      setViralFormula(next.id);
+                      setCharacterStyleId(next.recommendedStyleId);
+                    }}
+                    className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+                  >
+                    {VIRAL_FORMULA_PRESETS.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="mt-1 block text-[11px] text-zinc-400">{formula?.description}</span>
+                </label>
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Style des images</span>
+                  <select
+                    value={characterStyleId}
+                    onChange={(e) => setCharacterStyleId(e.target.value as CharacterStyleId)}
+                    className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+                  >
+                    {CHARACTER_STYLE_PRESETS.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {isScenes ? (
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Dépense maximale pour les clips</span>
+                    <select
+                      value={videoBudgetUsd}
+                      onChange={(e) => setVideoBudgetUsd(Number(e.target.value))}
+                      className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+                    >
+                      {[8, 12, 15, 22, 30].map((v) => (
+                        <option key={v} value={v}>
+                          {v} $
+                        </option>
+                      ))}
+                    </select>
+                    <span className="mt-1 block text-[11px] text-zinc-400">
+                      5 clips ≈ {scenesCostUsd.toFixed(2)} $, plus environ {(scenesCostUsd / 5).toFixed(2)} $ par clip refait.
+                    </span>
+                  </label>
+                ) : (
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Voix des personnages</span>
+                    <select
+                      value={audioMode}
+                      onChange={(e) => setAudioMode(e.target.value as ProjectAudioMode)}
+                      className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+                    >
+                      <option value="NATIVE_VIDEO">Voix directe du clip (recommandé)</option>
+                      <option value="HYBRID_LIPSYNC_TTS">Voix fixes synchronisées (Gemini)</option>
+                      <option value="NATIVE_LIPSYNC_STS">Voix de studio (ElevenLabs)</option>
+                      <option value="MULTI_VOICE_TTS">Une voix off par personnage</option>
+                      <option value="SINGLE_TTS">Une seule voix off</option>
+                    </select>
+                  </label>
+                )}
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Qualité des clips</span>
+                  <select
+                    value={videoResolution}
+                    onChange={(e) => setVideoResolution(e.target.value as VideoResolution)}
+                    className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+                  >
+                    <option value="720p">720p (conseillé)</option>
+                    <option value="480p">480p (moins cher)</option>
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
+                    {isScenes ? 'Texte affiché à la fin' : 'Question finale (10 mots max)'}
+                  </span>
+                  <input
+                    value={isScenes ? sceneEndingText : endingCtaText}
+                    onChange={(e) =>
+                      isScenes ? setSceneEndingText(e.target.value) : setEndingCtaText(e.target.value)
+                    }
+                    className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+                  />
+                </label>
+              </>
+            )}
+
             <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
-                Précision de style visuel (facultatif)
-              </span>
+              <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Un détail à vous (facultatif)</span>
               <input
-                value={visualStyleHint}
-                onChange={(e) => setVisualStyleHint(e.target.value)}
-                placeholder="Ex: Animation 3D chaleureuse, lumière naturelle..."
+                value={userTwist}
+                onChange={(e) => setUserTwist(e.target.value)}
+                placeholder="Ex : une valise rose devant la porte à minuit"
                 className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
               />
             </label>
           </div>
-        </details>
-      </div>
+
+          {isDialogueFormat(projectFormat) && (
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-zinc-200">
+              <input
+                type="checkbox"
+                checked={isPartOneCliffhanger}
+                onChange={(e) => setIsPartOneCliffhanger(e.target.checked)}
+              />
+              Histoire en 2 parties (la partie 1 s’arrête juste avant le retournement)
+            </label>
+          )}
+
+          <details>
+            <summary className="cursor-pointer text-xs font-semibold text-zinc-400 hover:text-zinc-200">
+              Réglages experts
+            </summary>
+            <div className="mt-3 grid gap-4 md:grid-cols-2">
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Moteurs IA</span>
+                <select value={presetId} onChange={(e) => setPresetId(e.target.value)} className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none">
+                  {presets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Précision de style visuel</span>
+                <input value={visualStyleHint} onChange={(e) => setVisualStyleHint(e.target.value)} className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none" />
+              </label>
+              <label className="block md:col-span-2">
+                <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Mécanique reprise d’une vidéo qui marche</span>
+                <input
+                  value={keptMechanic}
+                  onChange={(e) => setKeptMechanic(e.target.value)}
+                  placeholder="Ex : retournement par un ticket caché"
+                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+                />
+              </label>
+            </div>
+          </details>
+        </div>
+      </details>
 
       {/* Mode Switcher */}
       <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
-        <button
-          type="button"
-          onClick={() => setTab('research')}
-          className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition sm:justify-start ${
-            tab === 'research'
-              ? 'bg-violet-600 text-white'
-              : 'border border-studio-border bg-studio-panel text-zinc-400 hover:text-white'
-          }`}
-        >
-          <Globe2 className="h-4 w-4 shrink-0" />
-          Chercher une idée qui marche déjà
-        </button>
         <button
           type="button"
           onClick={() => setTab('manual')}
@@ -545,7 +461,19 @@ export default function NewProjectPage() {
           }`}
         >
           <FileText className="h-4 w-4 shrink-0" />
-          Écrire ou coller ma propre histoire
+          J’ai mon histoire
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('research')}
+          className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition sm:justify-start ${
+            tab === 'research'
+              ? 'bg-violet-600 text-white'
+              : 'border border-studio-border bg-studio-panel text-zinc-400 hover:text-white'
+          }`}
+        >
+          <Globe2 className="h-4 w-4 shrink-0" />
+          Trouver une idée
         </button>
       </div>
 
@@ -555,6 +483,32 @@ export default function NewProjectPage() {
             onSubmit={handleSearch}
             className="space-y-4 rounded-2xl border border-studio-border bg-studio-panel p-5"
           >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <label className="block flex-1">
+                <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Quel genre d’histoire cherchez-vous ?</span>
+                <input
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  required
+                  placeholder="Ex : drame de famille, chat sauvé..."
+                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={searching}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"
+              >
+                {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                {searching ? 'Recherche en cours...' : 'Trouver des idées'}
+              </button>
+            </div>
+
+            <details>
+              <summary className="cursor-pointer text-xs font-semibold text-zinc-400 hover:text-zinc-200">
+                Affiner la recherche (sources, période, langues)
+              </summary>
+              <div className="mt-3 space-y-4">
             <div>
               <span className="mb-2 block text-xs font-semibold text-zinc-300">
                 Où chercher l’inspiration ?
@@ -581,20 +535,6 @@ export default function NewProjectPage() {
               </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-[1fr_180px]">
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-zinc-300">
-                  Sujet ou mots-clés à chercher
-                </span>
-                <input
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  required
-                  placeholder="Ex: histoire de fruits, drame famille, chat sauvé..."
-                  className="w-full rounded-xl border border-studio-border bg-studio-bg px-3.5 py-2.5 text-sm text-white focus:border-violet-500 focus:outline-none"
-                />
-              </label>
-
               <label className="block">
                 <span className="mb-1.5 block text-xs font-semibold text-zinc-300">Période</span>
                 <select
@@ -607,9 +547,6 @@ export default function NewProjectPage() {
                   <option value="30d">Ce mois-ci</option>
                 </select>
               </label>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-zinc-400">Langues à explorer :</span>
                 {LANG_OPTIONS.map((l) => (
@@ -627,16 +564,8 @@ export default function NewProjectPage() {
                   </button>
                 ))}
               </div>
-
-              <button
-                type="submit"
-                disabled={searching}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50 sm:w-auto"
-              >
-                {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                {searching ? 'Recherche en cours...' : 'Trouver des idées virales'}
-              </button>
-            </div>
+              </div>
+            </details>
           </form>
 
           {searchMeta && (
