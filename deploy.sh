@@ -47,14 +47,22 @@ if [[ ! -f "${ENV_FILE}" ]]; then
   PG_PASS="$(gen_hex 20)"
   MINIO_PASS="$(gen_hex 20)"
   AES_KEY="$(gen_hex 32)"
+  APP_PASS="$(gen_hex 16)"
 
   sed -i "s|CHANGE_ME_POSTGRES_PASSWORD|${PG_PASS}|g" "${ENV_FILE}"
   sed -i "s|CHANGE_ME_MINIO_PASSWORD|${MINIO_PASS}|g" "${ENV_FILE}"
   sed -i "s|CHANGE_ME_64_HEX_AES_KEY|${AES_KEY}|g" "${ENV_FILE}"
+  sed -i "s|CHANGE_ME_APP_PASSWORD|${APP_PASS}|g" "${ENV_FILE}"
   chmod 600 "${ENV_FILE}"
 
   echo "   âœ” ${ENV_FILE} gÃ©nÃ©rÃ© avec des secrets forts (AES-256-GCM + Postgres + MinIO)."
   echo "   â„¹ VÃ©rifiez TRAEFIK_CERTRESOLVER dans ${ENV_FILE} si votre Traefik n'utilise pas 'letsencrypt'."
+fi
+
+# Un .env.prod antérieur à l'authentification n'a pas de mot de passe : on en ajoute un.
+if ! grep -q '^APP_PASSWORD=' "${ENV_FILE}"; then
+  printf '\nAPP_PASSWORD=%s\n' "$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')" >> "${ENV_FILE}"
+  echo "   Mot de passe du studio ajoute dans ${ENV_FILE} (ligne APP_PASSWORD)."
 fi
 
 # Charger les domaines pour l'affichage final
@@ -77,6 +85,7 @@ echo "==========================================================================
 echo " âœ” ViraleVideoApp dÃ©ployÃ© avec succÃ¨s !"
 echo "------------------------------------------------------------------------------"
 echo " Studio Web  : https://${WEB_DOMAIN:-viral-video-maker.derrick-dev.dev}"
+echo " Mot de passe : ligne APP_PASSWORD de ${ENV_FILE}"
 echo " API Health  : https://${API_DOMAIN:-viral-video-api.derrick-dev.dev}/api/health"
 echo " MinIO UI    : https://${MINIO_DOMAIN:-viral-video-minio.derrick-dev.dev}"
 echo "   (Identifiants MinIO stockÃ©s dans ${ENV_FILE})"

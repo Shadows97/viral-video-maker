@@ -89,6 +89,10 @@ services:
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:?ENCRYPTION_MASTER_KEY required}
       API_PORT: 4000
+      APP_PASSWORD: ${APP_PASSWORD:?APP_PASSWORD required}
+      CORS_ORIGINS: https://${WEB_DOMAIN:-viral-video-maker.derrick-dev.dev}
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
       MEDIA_RETENTION_DAYS: ${MEDIA_RETENTION_DAYS:-14}
       XAI_BASE_URL: ${XAI_BASE_URL:-https://api.x.ai/v1}
     networks:

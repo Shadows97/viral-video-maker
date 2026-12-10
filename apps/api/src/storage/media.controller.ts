@@ -21,7 +21,10 @@ export class MediaController {
     try {
       const rangeHeader = req.headers.range;
       res.setHeader('Accept-Ranges', 'bytes');
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      // Un fichier envoyé par l'utilisateur ne doit jamais être interprété comme une page.
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; media-src 'self'; img-src 'self'; sandbox");
 
       if (download) {
         const filename = download === '1' || download === 'true' ? key.split('/').pop() || 'media' : download;

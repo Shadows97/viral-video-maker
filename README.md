@@ -38,6 +38,8 @@ docker compose ps
 - **API NestJS (Healthcheck) :** `http://localhost:4000/api/health`
 - **Console MinIO (S3) :** `http://localhost:9001` (`minioadmin` / `minioadmin_secret`)
 
+Le studio demande un mot de passe : la valeur de `APP_PASSWORD` dans `.env` (à défaut, celle de développement indiquée dans `.env.example`). En production, `./deploy.sh` en génère un dans `.env.prod`. En local, les ports ne sont ouverts que sur `127.0.0.1`.
+
 ### Premier essai guidé
 1. Ouvrez `http://localhost:3000/settings`.
 2. Saisissez votre clé API **xAI (Grok)** → cliquez sur **Enregistrer** (elle est chiffrée en AES-256-GCM en base et affichée masquée `xai-****1234`).

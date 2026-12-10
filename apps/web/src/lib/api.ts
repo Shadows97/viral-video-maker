@@ -36,12 +36,18 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
   const res = await fetch(`${API_BASE}/api${path}`, {
     ...init,
+    credentials: 'include',
     headers: {
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(init?.headers || {}),
     },
     cache: 'no-store',
   });
+
+  if (res.status === 401 && typeof window !== 'undefined' && window.location.pathname !== '/login') {
+    const next = encodeURIComponent(window.location.pathname + window.location.search);
+    window.location.assign(`/login?next=${next}`);
+  }
 
   if (!res.ok) {
     let msg = `Erreur HTTP ${res.status}`;

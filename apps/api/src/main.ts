@@ -1,13 +1,19 @@
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import { loadAuthConfig } from './auth/auth.config';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const auth = loadAuthConfig();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   app.setGlobalPrefix('api');
+  // Derrière Traefik, l'adresse du client est dans X-Forwarded-For (sert au frein anti-essais).
+  if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
+  app.disable('x-powered-by');
   app.enableCors({
-    origin: true,
+    origin: auth.allowedOrigins,
     credentials: true,
   });
 

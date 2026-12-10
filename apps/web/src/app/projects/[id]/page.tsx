@@ -48,7 +48,7 @@ export default function ProjectStudioPage() {
   // Real-time Server-Sent Events subscription
   useEffect(() => {
     if (!projectId) return;
-    const es = new EventSource(`${API_BASE}/api/projects/${projectId}/events`);
+    const es = new EventSource(`${API_BASE}/api/projects/${projectId}/events`, { withCredentials: true });
     es.onmessage = (evt) => {
       try {
         const parsed = JSON.parse(evt.data);

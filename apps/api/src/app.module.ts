@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { AuthController } from './auth/auth.controller';
+import { AuthGuard } from './auth/auth.guard';
 import { PrismaModule } from './prisma/prisma.module';
 import { StorageModule } from './storage/storage.module';
 import { QueueModule } from './queue/queue.module';
@@ -18,6 +21,7 @@ import { HealthController } from './health.controller';
     ResearchModule,
     ProjectsModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, AuthController],
+  providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })
 export class AppModule {}

@@ -2,10 +2,18 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Clapperboard, LayoutDashboard, PlusCircle, Settings2, Sparkles } from 'lucide-react';
+import { Clapperboard, LayoutDashboard, LogOut, PlusCircle, Settings2, Sparkles } from 'lucide-react';
+import { apiFetch } from '@/lib/api';
 
 export function Navbar() {
   const pathname = usePathname();
+
+  if (pathname === '/login') return null;
+
+  async function handleLogout() {
+    await apiFetch('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    window.location.assign('/login');
+  }
 
   const navItems = [
     { href: '/', label: 'Mes vidéos', icon: LayoutDashboard },
@@ -59,6 +67,16 @@ export function Navbar() {
             <PlusCircle className="h-4 w-4" />
             <span className="hidden md:inline">Créer une vidéo</span>
           </Link>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Se déconnecter"
+            aria-label="Se déconnecter"
+            className="rounded-lg px-2.5 py-2 text-zinc-400 transition hover:bg-studio-card hover:text-zinc-100"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </nav>
       </div>
     </header>
